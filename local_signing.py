@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 
 LABEL = "Vision Hub Lecture Assistant Local"
+HOMEBREW_OPENSSL = "/opt/homebrew/opt/openssl@3/bin/openssl"
 
 
 def signing_identity():
@@ -21,9 +22,12 @@ def signing_identity():
             raise RuntimeError("로컬 서명 인증서의 지문을 읽지 못했습니다.")
         return match.group(1)
     keychain = subprocess.check_output(["security", "default-keychain", "-d", "user"], text=True).strip().strip('"')
-    openssl = "/opt/homebrew/opt/openssl@3/bin/openssl"
-    if not Path(openssl).exists():
-        openssl = "/usr/bin/openssl"
+    # The keychain reads only the older PKCS#12 encryption. OpenSSL 3 needs
+    # -legacy for it; macOS's own LibreSSL writes it by default and rejects the flag.
+    if Path(HOMEBREW_OPENSSL).exists():
+        openssl, legacy = HOMEBREW_OPENSSL, ["-legacy"]
+    else:
+        openssl, legacy = "/usr/bin/openssl", []
     with tempfile.TemporaryDirectory(prefix="lecture-signing-") as scratch:
         folder = Path(scratch)
         config = folder / "certificate.cnf"
@@ -36,7 +40,7 @@ def signing_identity():
                         "-config", str(config), "-keyout", str(folder / "key.pem"), "-out", str(folder / "cert.pem")],
                        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         environment = dict(os.environ, LECTURE_P12_PASSWORD=secrets.token_urlsafe(32))
-        subprocess.run([openssl, "pkcs12", "-export", "-legacy", "-inkey", str(folder / "key.pem"), "-in", str(folder / "cert.pem"),
+        subprocess.run([openssl, "pkcs12", "-export", *legacy, "-inkey", str(folder / "key.pem"), "-in", str(folder / "cert.pem"),
                         "-name", LABEL, "-out", str(folder / "identity.p12"), "-passout", "env:LECTURE_P12_PASSWORD"],
                        check=True, env=environment, capture_output=True)
         imported = subprocess.run(["security", "import", str(folder / "identity.p12"), "-k", keychain,
