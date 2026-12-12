@@ -1,0 +1,17 @@
+{
+  "editor": "Milkdown CrepeBuilder",
+  "version": "7.23.0",
+  "source": "https://github.com/Milkdown/milkdown",
+  "license": "MIT",
+  "dependencies": "package-lock.json",
+  "bundler": "esbuild 0.28.2",
+  "features": [
+    "WYSIWYG",
+    "block-menu",
+    "selection-toolbar",
+    "top-bar",
+    "tables",
+    "lists"
+  ],
+  "runtime_network": false
+}

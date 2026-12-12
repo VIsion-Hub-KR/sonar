@@ -1,0 +1,211 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; img-src 'none'; font-src 'none'; base-uri 'none'; form-action 'none'">
+<style>
+:root { color-scheme: light dark; --ink:#243539; --muted:#75817e; --accent:#0a6b5e; --line:#e3e9e4; --paper:#fff; --soft:#f4f7f4; }
+@media(prefers-color-scheme:dark) { :root { --ink:#e1e9e5; --muted:#a2b3ab; --accent:#81cbbb; --line:#38453e; --paper:#202824; --soft:#2a342e; } }
+* { box-sizing:border-box } html { background:var(--paper) } body { margin:0; color:var(--ink); font:15px/1.85 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo",sans-serif; overflow-wrap:anywhere }
+main { width:100%; margin:0; padding:10px 16px 24px; text-align:left }
+h1,h2,h3,h4 { line-height:1.5; letter-spacing:-.025em; font-weight:650; margin:1.7em 0 .65em }
+h1 { font-size:27px; margin-top:0; padding-bottom:18px; border-bottom:1px solid var(--line) }
+h2 { font-size:21px; color:var(--accent) } h3 { font-size:17px } h4 { font-size:15px }
+p { margin:.65em 0 1em } ul,ol { padding-left:1.5em; margin:.6em 0 1.2em } li { padding-left:.2em; margin:.4em 0 } li>ul,li>ol { margin:.3em 0 }
+/* Loose parent bullets previously collapse to the paragraph's .65em gap. */
+main:not(.conversation)>ul>li+li { margin-top:.975em }
+strong { font-weight:650 } a { color:var(--accent); text-underline-offset:3px }
+blockquote { margin:20px 0; padding:8px 18px; border-left:3px solid var(--accent); background:var(--soft); color:var(--muted) }
+pre { overflow-x:auto; padding:16px; border-radius:9px; background:var(--soft); line-height:1.6 } code { font:13px/1.7 ui-monospace,SFMono-Regular,monospace; background:var(--soft); padding:2px 4px; border-radius:4px } pre code { padding:0; background:none }
+table { display:block; width:100%; overflow-x:auto; border-collapse:collapse; margin:20px 0; font-size:14px } th,td { padding:9px 13px; border:1px solid var(--line); text-align:left; white-space:normal; min-width:80px } th { background:var(--soft); font-weight:600 }
+hr { margin:30px 0; border:0; border-top:1px solid var(--line) } .image-label { color:var(--muted); font-style:italic } input[type=checkbox] { accent-color:var(--accent) }
+main.conversation { padding:2px 0 20px; font-size:15px; line-height:1.8 }
+.message { width:fit-content; max-width:94%; min-width:0; margin:0 0 16px; padding:12px; border:1px solid var(--line); border-radius:12px; overflow:hidden }
+.message.user { max-width:88%; margin-left:auto; margin-right:0; border-bottom-right-radius:3px; background:var(--soft) }
+.message.assistant { margin-left:0; margin-right:auto; border-bottom-left-radius:3px }
+.message.user header { flex-direction:row-reverse }
+.message.failed { color:#a35513 }
+.message header { display:flex; gap:8px; align-items:center; justify-content:space-between; font-size:10px; color:var(--accent); margin-bottom:7px }
+.message header button { border:0; background:none; color:var(--muted); font:inherit; cursor:pointer; padding:2px 4px }
+.message .body>:first-child { margin-top:0 } .message .body>:last-child { margin-bottom:0 }
+.message h1 { font-size:21px; padding-bottom:8px } .message h2 { font-size:19px } .message h3 { font-size:17px } .message h4 { font-size:15px }
+.message pre { padding:10px } .message code { font-size:15px } .message table { font-size:15px; margin:12px 0 } .message th,.message td { padding:6px 8px; min-width:65px }
+.message.user .body,.message.failed .body { white-space:pre-wrap } .waiting,.empty-chat { color:var(--muted) }
+main.audio-sync .audio-ink,main.audio-sync .audio-ink * { color:#a1aaa6 !important; transition:color .16s ease }
+main.audio-sync .audio-ink.audio-past,main.audio-sync .audio-ink.audio-past * { color:var(--ink) !important }
+.audio-linked { cursor:pointer } .audio-linked:hover { text-decoration-color:var(--accent) }
+/* Final document headings: the same block colors Notion applies on paste. */
+.block-color-yellow_background,.block-color-blue_background,.block-color-gray_background { padding:2px 8px; border-radius:4px }
+.block-color-yellow_background { background:#fbf3db } .block-color-blue_background { background:#e7f3f8 } .block-color-gray_background { background:#f1f1ef }
+@media(prefers-color-scheme:dark) { .block-color-yellow_background { background:#59563b } .block-color-blue_background { background:#364954 } .block-color-gray_background { background:#454b4e } }
+</style></head><body><main id="note" aria-label="마크다운 요약"></main><script id="markdown-setup">
+// Shared marked setup. MarkdownHTML (Swift) also runs this exact block in
+// JavaScriptCore for copies, so copied HTML has the structure that is shown.
+const escapeHTML = text => String(text).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+marked.use({gfm:true, renderer:{
+ html(token) { return escapeHTML(token.text); },
+ image(token) { return '<span class="image-label">'+escapeHTML(token.text || '이미지')+'</span>'; },
+ link(token) {
+  const text=this.parser.parseInline(token.tokens);
+  // JavaScriptCore has no URL; accept only plain http(s) links there.
+  try { const url=typeof URL==='function'?new URL(token.href):{protocol:(/^(https?:)\/\/\S+$/i.exec(token.href)||[])[1]?.toLowerCase(),href:token.href}; if(['https:','http:'].includes(url.protocol)) return '<a href="'+escapeHTML(url.href)+'">'+text+'</a>'; } catch(e) {}
+  return text;
+ }
+}});
+// Korean suffixes commonly follow emphasized phrases ending in punctuation,
+// e.g. **이름(설명)**는. CommonMark's delimiter rule otherwise shows ** literally.
+marked.use({extensions:[{
+ name:'koreanStrong',level:'inline',
+ start(text) { const index=text.indexOf('**'); return index<0?undefined:index; },
+ tokenizer(text) {
+  const match=/^\*\*((?=\S)(?:(?!\*\*)[^\n])*?[\p{P}\p{S}])\*\*(?=[가-힣])/u.exec(text);
+  if(match) return {type:'koreanStrong',raw:match[0],tokens:this.lexer.inlineTokens(match[1])};
+ },
+ renderer(token) { return '<strong>'+this.parser.parseInline(token.tokens)+'</strong>'; }
+}]});
+// The final document uses H2 yellow, H3 blue, H4 gray block backgrounds (Notion style).
+const notionHeadingColors = {2:'yellow_background', 3:'blue_background', 4:'gray_background'};
+globalThis.markdownHTML = (markdown, notionHeadings=false) => {
+ const html=marked.parse(markdown);
+ return notionHeadings ? html.replace(/<h([234])>/g, (_, depth) => '<h'+depth+' class="block-color-'+notionHeadingColors[depth]+'">') : html;
+};
+// Notion's HTML paste also paints a heading's color as a text highlight and rejects
+// "default_background", so copies use Notion's own block clipboard instead: records
+// pasted through its snapshot path, headings with a block color and plain text.
+const unescapeHTML = text => String(text).replace(/&(amp|lt|gt|quot|#39);/g, (_, c) => ({amp:'&',lt:'<',gt:'>',quot:'"','#39':"'"}[c]));
+const notionTitle = (tokens, marks=[]) => (tokens||[]).flatMap(token => {
+ const add = mark => notionTitle(token.tokens, [...marks, mark]);
+ switch(token.type) {
+  case 'strong': case 'koreanStrong': return add(['b']);
+  case 'em': return add(['i']);
+  case 'del': return add(['s']);
+  case 'link': return /^https?:\/\//i.test(token.href) ? add(['a', token.href]) : notionTitle(token.tokens, marks);
+  case 'codespan': return [[unescapeHTML(token.text), [...marks, ['c']]]];
+  case 'br': return [['\n', marks]];
+  case 'image': return [[token.text || '이미지', marks]];
+  default: return token.tokens ? notionTitle(token.tokens, marks) : [[unescapeHTML(token.text ?? token.raw ?? ''), marks]];
+ }
+}).filter(([text]) => text !== '').map(([text, m]) => m.length ? [text, m] : [text]);
+const notionNodes = tokens => (tokens||[]).flatMap(token => {
+ switch(token.type) {
+  case 'heading': {
+   const depth=Math.min(token.depth, 4), color=notionHeadingColors[depth];
+   return [{type: ['header','sub_header','sub_sub_header','header_4'][depth-1], title: notionTitle(token.tokens), format: color ? {block_color: color} : undefined}];
+  }
+  case 'paragraph': return [{type: 'text', title: notionTitle(token.tokens)}];
+  case 'text': return [{type: 'text', title: notionTitle(token.tokens || [token])}];
+  case 'code': return [{type: 'code', title: [[token.text]], properties: {language: [['Plain Text']]}}];
+  case 'blockquote': {
+   const [first, ...rest]=notionNodes(token.tokens);
+   return [{type: 'quote', title: first?.title || [], children: [...(first?.children||[]), ...rest]}];
+  }
+  case 'hr': return [{type: 'divider'}];
+  case 'table': {
+   const columns=token.header.map((_, i) => 'c'+i);
+   const row = cells => ({type: 'table_row', properties: Object.fromEntries(cells.map((cell, i) => [columns[i], notionTitle(cell.tokens)]))});
+   return [{type: 'table', format: {table_block_column_order: columns, table_block_column_header: true}, children: [row(token.header), ...token.rows.map(row)]}];
+  }
+  case 'list': return token.items.map(item => {
+   const inner=item.tokens||[], lead=inner.findIndex(t => t.type === 'text' || t.type === 'paragraph');
+   const type=item.task ? 'to_do' : token.ordered ? 'numbered_list' : 'bulleted_list';
+   const node={type, title: lead >= 0 ? notionTitle(inner[lead].tokens || [inner[lead]]) : [], children: notionNodes(inner.filter((_, i) => i !== lead))};
+   if(item.task) node.properties={checked: [[item.checked ? 'Yes' : 'No']]};
+   return node;
+  });
+  case 'space': return [];
+  default: return token.text ? [{type: 'text', title: [[unescapeHTML(token.text)]]}] : [];
+ }
+});
+globalThis.notionClipboard = (markdown, spaceId, userId) => {
+ const uuid = () => 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r=Math.random()*16|0; return (c==='x' ? r : (r&3|8)).toString(16); });
+ const now=Date.now(), page=uuid(), who=userId ? {created_by_table:'notion_user', created_by_id:userId, last_edited_by_table:'notion_user', last_edited_by_id:userId} : {};
+ const records = (node, parent, out) => {
+  const id=uuid(), children=(node.children||[]).map(child => records(child, id, out));
+  const value={id, version:1, type:node.type, properties:{...(node.title ? {title:node.title} : {}), ...(node.properties||{})}, created_time:now, last_edited_time:now,
+   parent_id:parent, parent_table:'block', alive:true, space_id:spaceId, ...who};
+  if(node.format) value.format=node.format;
+  if(children.length) value.content=children;
+  out[id]={value}; return id;
+ };
+ const blocks=notionNodes(marked.lexer(markdown)).map(node => { const block={}; const id=records(node, page, block); return {blockId:id, blockSubtree:{__version__:3, block}}; });
+ return JSON.stringify({blocks: JSON.stringify({blocks, action:'copy', wasContiguousSelection:true, wasSelectionFromSnapshot:true}),
+  pageSource: JSON.stringify({table:'block', id:page, spaceId})});
+};
+</script><script>
+window.renderMarkdown = (markdown, reset=false, notionHeadings=false) => {
+ const bottom = document.documentElement.scrollHeight-window.scrollY-window.innerHeight < 100;
+ const top=window.scrollY;
+ document.getElementById('note').innerHTML=markdownHTML(markdown, notionHeadings);
+ if(reset) window.scrollTo(0,0); else if(!window.lectureFindIsOpen && bottom && top>0) window.scrollTo(0,document.documentElement.scrollHeight); else window.scrollTo(0,top);
+};
+let audioNodes=[],audioDocumentID='',audioActiveKey='',audioManualUntil=0,audioEnabled=false,audioTime=0,audioFollow=true;
+window.addEventListener('wheel',()=>{audioManualUntil=performance.now()+4000;},{passive:true});
+window.addEventListener('touchmove',()=>{audioManualUntil=performance.now()+4000;},{passive:true});
+window.prepareAudioBlocks = documentID => {
+ const root=document.getElementById('note');audioNodes=[];audioDocumentID=documentID;audioActiveKey='';root.classList.remove('audio-sync');
+ // Each wrapper holds only its own text. Nested lists keep independent spans,
+ // so a parent bullet never makes every descendant active by inheritance.
+ const elements=[...root.querySelectorAll('h1,h2,h3,h4,p,li,pre,table')];
+ for(const element of elements){
+  const owner=element.closest('pre,table');if(owner&&owner!==element)continue;
+  let children=[...element.childNodes];
+  if(element.tagName==='LI')children=children.filter(n=>n.nodeType===3||(n.nodeType===1&&!['UL','OL','P','PRE','TABLE','BLOCKQUOTE'].includes(n.tagName)));
+  if(!children.length||!children.map(n=>n.textContent).join('').trim())continue;
+  let ink=element;
+  if(element.tagName==='LI'){
+   ink=document.createElement('span');element.insertBefore(ink,children[0]);children.forEach(n=>ink.append(n));
+  }
+  ink.classList.add('audio-ink');ink.dataset.audioIndex=String(audioNodes.length);
+  ink._audioRanges=[];ink._audioKind=element.tagName;audioNodes.push(ink);
+ }
+ window.webkit?.messageHandlers?.lecturePlayback?.postMessage({type:'blocks',document_id:documentID,blocks:audioNodes.map((n,index)=>({index,text:n.textContent.trim()}))});
+};
+window.setAudioLinks = links => {
+ for(const n of audioNodes){n._audioRanges=[];n.classList.remove('audio-linked');n.removeAttribute('title');}
+ for(const link of links){const n=audioNodes[link.index];if(!n||!Array.isArray(link.ranges))continue;n._audioRanges=link.ranges;n.classList.add('audio-linked');n.title='클릭하면 해당 음성 구간으로 이동합니다';}
+ audioActiveKey='';window.updateAudioPlayback(audioTime,audioEnabled,audioFollow);
+};
+window.updateAudioPlayback = (time,enabled,follow) => {
+ audioTime=time;audioEnabled=enabled;audioFollow=follow;
+ const root=document.getElementById('note'),hasLinks=audioNodes.some(n=>n._audioRanges?.length);
+ root.classList.toggle('audio-sync',enabled&&hasLinks);
+ const active=enabled?audioNodes.filter(n=>n._audioRanges.some(r=>time>=r[0]&&time<=r[1])):[];
+ // Progress follows the playhead: everything already reached stays dark.
+ // Current ranges remain separate so auto-follow does not jump to old text.
+ const reached=enabled?audioNodes.filter(n=>n._audioRanges.some(r=>time>=r[0])):[];
+ const key=active.map(n=>n.dataset.audioIndex).join(',')+'|'+reached.map(n=>n.dataset.audioIndex).join(',');
+ if(key===audioActiveKey)return;audioActiveKey=key;
+ const set=new Set(active),past=new Set(reached);for(const n of audioNodes){const selected=set.has(n);n.classList.toggle('audio-active',selected);n.classList.toggle('audio-past',past.has(n));if(selected)n.setAttribute('aria-current','true');else n.removeAttribute('aria-current');}
+ if(follow&&!window.lectureFindIsOpen&&active.length&&performance.now()>audioManualUntil){
+  const weight=n=>n._audioRanges.reduce((v,r)=>v+r[1]-r[0],0)+(n._audioKind.startsWith('H')?10000:0);
+  const target=[...active].sort((a,b)=>weight(a)-weight(b))[0],box=target.getBoundingClientRect();
+  if(box.top<50||box.bottom>window.innerHeight-70)target.scrollIntoView({block:'center',behavior:'smooth'});
+ }
+};
+document.getElementById('note').addEventListener('click',event=>{
+ if(event.target.closest('a,input,button')||window.getSelection()?.toString())return;
+ const node=event.target.closest('.audio-linked'),start=node?._audioRanges?.[0]?.[0];
+ if(Number.isFinite(start))window.webkit?.messageHandlers?.lecturePlayback?.postMessage({type:'seek',document_id:audioDocumentID,time:start});
+});
+let conversationRendered=false;
+window.renderConversation = messages => {
+ const bottom=!conversationRendered || document.documentElement.scrollHeight-window.scrollY-window.innerHeight<100;
+ const top=window.scrollY, root=document.getElementById('note');
+ root.className='conversation'; root.setAttribute('aria-label','AI 대화 마크다운 뷰어'); root.replaceChildren();
+ if(!messages.length) {
+  const empty=document.createElement('p'); empty.className='empty-chat';
+  empty.textContent='강의 내용이나 궁금한 것을 물어보세요. 다른 사례와 새로운 주제로도 이어갑니다.'; root.append(empty);
+ }
+ for(const message of messages) {
+  const card=document.createElement('article'); card.className='message '+(message.role==='user'?'user':'assistant')+(message.failed?' failed':'');
+  const header=document.createElement('header'),label=document.createElement('span'); label.textContent=message.label; header.append(label);
+  if(message.text) {
+   const copy=document.createElement('button'); copy.type='button'; copy.textContent='복사'; copy.setAttribute('aria-label',message.label+' 메시지 복사');
+   copy.onclick=()=>window.webkit?.messageHandlers?.lectureChat?.postMessage(message.id); header.append(copy);
+  }
+  const body=document.createElement('div'); body.className='body';
+  if(!message.text) { body.textContent='답변을 작성하는 중…'; body.classList.add('waiting'); body.setAttribute('role','status'); }
+  else if(message.role==='user'||message.failed) body.textContent=message.text;
+  else body.innerHTML=markdownHTML(message.text);
+  card.append(header,body); root.append(card);
+ }
+ conversationRendered=true;
+ window.scrollTo(0,bottom?document.documentElement.scrollHeight:top);
+};
+</script></body></html>

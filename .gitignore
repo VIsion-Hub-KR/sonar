@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+.DS_Store
+node_modules/
+300 Outputs/*.app/
+200 Work/Runs/
+200 Work/Deleted Records/
+200 Work/QuestionFeedback/
+200 Work/*.json

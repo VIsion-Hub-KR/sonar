@@ -1,0 +1,44 @@
+html,body { margin:0; background:#fff; color:#243539; }
+.milkdown { --crepe-font-default:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo",sans-serif; --crepe-font-title:var(--crepe-font-default); --crepe-font-code:ui-monospace,SFMono-Regular,monospace; --crepe-base-font-size:15px; --crepe-color-primary:#0a6b5e; --crepe-color-selected:#dcefe8; --crepe-color-on-background:#243539; }
+.milkdown .editor { padding:22px 24px 60px; width:100%; max-width:none; margin:0; min-height:calc(100vh - 60px); }
+.milkdown .editor h1 { font-size:27px; font-weight:650; letter-spacing:-.025em; line-height:1.5; margin-top:0; padding-bottom:18px; border-bottom:1px solid #e3e9e4; }
+.milkdown .editor h2 { font-size:21px; color:#0a6b5e; font-weight:650; }
+.milkdown .editor h3 { font-size:17px; font-weight:650; }
+.milkdown .editor p,.milkdown .editor li { line-height:1.85; }
+.milkdown .milkdown-top-bar { position:sticky; top:0; z-index:15; background:#fff; border-bottom:1px solid #e3e9e4; }
+.milkdown .editor table { max-width:100%; }
+.milkdown img { display:none; }
+body.notes-mode { background:transparent; }
+.notes-mode #editor { padding:8px 10px 24px; }
+.notes-mode .personal-note { padding:0 0 14px; }
+.notes-mode .note-header { display:flex; align-items:center; gap:8px; }
+.notes-mode .note-delete { display:inline-flex; align-items:center; justify-content:center; padding:5px; border:0; border-radius:4px; background:transparent; color:#87918e; cursor:pointer; }
+.notes-mode .note-delete:hover,.notes-mode .note-delete:focus-visible { background:#fce9e8; color:#b43f38; }
+.notes-mode .note-time,.notes-mode #add-note { border:0; background:transparent; padding:5px 0; text-align:left; color:#75817e; font:11px/1.7 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo",sans-serif; cursor:pointer; }
+.notes-mode #add-note { width:100%; font-size:15px; }
+.notes-mode .milkdown { --crepe-base-font-size:15px; position:relative; }
+.notes-mode .milkdown .editor { min-height:32px; padding:2px 0 6px; font-size:15px; }
+.notes-mode .milkdown .editor p,.notes-mode .milkdown .editor li { line-height:1.7; margin:.25em 0; }
+.notes-mode .milkdown .editor h1 { font-size:20px; padding-bottom:5px; border:0; }
+.notes-mode .milkdown .editor h2 { font-size:17px; }
+.notes-mode .milkdown .editor h3 { font-size:15px; }
+.notes-mode .milkdown .editor h4 { font-size:15px; }
+
+/* Match markers to the first text line; each list level uses a 20px gutter. */
+.notes-mode .milkdown .milkdown-list-item-block > .list-item { gap:4px; }
+.notes-mode .milkdown .milkdown-list-item-block > .list-item > .label-wrapper {
+  flex:0 0 16px; width:16px; height:1.7em;
+}
+.notes-mode .milkdown .milkdown-list-item-block > .list-item > .label-wrapper > .label {
+  display:flex; align-items:center; justify-content:center;
+  width:100%; height:100%; padding:0; line-height:1.7;
+}
+.notes-mode .milkdown .milkdown-list-item-block > .list-item > .label-wrapper svg {
+  display:block; width:16px; height:16px;
+}
+.notes-mode .milkdown .milkdown-list-item-block > .list-item > .children > .content-dom > p {
+  margin:0; padding:0;
+}
+
+/* A bullet and all its descendants form one movable block. */
+.notes-mode .milkdown .ProseMirror-selectednode { background:#dcefe8; outline:2px solid #0a6b5e; border-radius:4px; }

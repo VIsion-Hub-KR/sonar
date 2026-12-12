@@ -1,0 +1,289 @@
+import AppKit
+import SwiftUI
+
+struct AIModelSelection: Codable, Equatable {
+    var provider: String
+    var model: String
+    static let terra = AIModelSelection(provider: "codex", model: "gpt-6.1-terra")
+    static let sol = AIModelSelection(provider: "codex", model: "gpt-6.1-sol")
+    static func defaultModel(for provider: String) -> String { provider == "codex" ? terra.model : "" }
+}
+
+enum AIModelTask: String, CaseIterable, Identifiable {
+    case summary, questions, document, chat
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .summary: return "실시간·누적 요약 / 화면 분석"
+        case .questions: return "추천 질문"
+        case .document: return "최종 문서"
+        case .chat: return "AI 대화"
+        }
+    }
+}
+
+struct AIModelRoutes: Codable, Equatable {
+    static let defaultsKey = "assistantTaskModels.v1"
+    var overrides: [String: AIModelSelection] = [AIModelTask.questions.rawValue: .sol,
+                                               AIModelTask.document.rawValue: .sol,
+                                               AIModelTask.chat.rawValue: .sol]
+    func selection(for task: AIModelTask, fallback: AIModelSelection) -> AIModelSelection {
+        overrides[task.rawValue] ?? fallback
+    }
+    static func load(from defaults: UserDefaults = .standard) -> AIModelRoutes {
+        guard let data = defaults.data(forKey: defaultsKey),
+              let routes = try? JSONDecoder().decode(Self.self, from: data) else { return .init() }
+        return routes
+    }
+    func save(to defaults: UserDefaults = .standard) {
+        if let data = try? JSONEncoder().encode(self) { defaults.set(data, forKey: Self.defaultsKey) }
+    }
+}
+
+struct AIModelChoice: Codable, Identifiable {
+    let id: String
+    let name: String
+    let description: String
+}
+struct AIConnectionInfo: Codable {
+    let provider: String
+    let installed: Bool
+    let connected: Bool
+    let status: String
+    let models: [AIModelChoice]
+    let catalogSource: String
+}
+@MainActor final class AIConnections: ObservableObject {
+    @Published var accounts: [String: AIConnectionInfo] = [:]
+    @Published var busy: Set<String> = []
+    @Published var messages: [String: String] = [:]
+    @Published var loginProvider: String?
+    @Published var loginURL: URL?
+    @Published var loginCode = ""
+    let project: URL
+    var processes: [String: (UUID, Process, FileHandle)] = [:]
+    init(project: URL) { self.project = project }
+    func refreshAll() { refresh("codex"); refresh("claude") }
+    func refresh(_ provider: String) { launch(provider, action: "status") }
+    func login(_ provider: String) {
+        guard loginProvider == nil else { return }
+        loginProvider = provider; loginCode = ""; loginURL = nil
+        launch(provider, action: "login")
+    }
+    func launch(_ provider: String, action: String) {
+        guard processes[provider] == nil else { if action == "login" { loginProvider = nil }; return }
+        let process = Process(), output = Pipe(), input = Pipe(), token = UUID()
+        process.executableURL = project.appendingPathComponent(".venv/bin/python")
+        process.arguments = ["-u", project.appendingPathComponent("connection_bridge.py").path, "--provider", provider, "--action", action]
+        process.standardOutput = output; process.standardError = FileHandle.nullDevice; process.standardInput = input
+        process.currentDirectoryURL = project
+        do { try process.run() }
+        catch { messages[provider] = error.localizedDescription; if action == "login" { loginProvider = nil }; return }
+        processes[provider] = (token, process, input.fileHandleForWriting)
+        busy.insert(provider); messages[provider] = action == "login" ? "브라우저에서 로그인을 완료해 주세요" : "계정과 모델 목록 확인 중…"
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now()+(action == "login" ? 330 : 60)) {
+            if process.isRunning { WorkerLifecycle.stop(process) }
+        }
+        DispatchQueue.global(qos: .utility).async {
+            var pending = Data()
+            while true {
+                let bytes = output.fileHandleForReading.availableData
+                if bytes.isEmpty { break }; pending.append(bytes)
+                while let end = pending.firstIndex(of: 10) {
+                    let line = Data(pending[..<end]); pending.removeSubrange(...end)
+                    Task { @MainActor in
+                        guard self.processes[provider]?.0 == token else { return }
+                        self.receive(line, provider: provider, action: action)
+                    }
+                }
+            }
+            process.waitUntilExit()
+            Task { @MainActor in
+                guard self.processes[provider]?.0 == token else { return }
+                self.processes.removeValue(forKey: provider); self.busy.remove(provider)
+                if process.terminationStatus != 0 && self.messages[provider]?.contains("확인 중") == true { self.messages[provider] = "연결을 확인하지 못했습니다. 다시 확인해 주세요." }
+                if action == "login" { self.loginProvider = nil; self.loginURL = nil; self.loginCode = "" }
+            }
+        }
+    }
+    func receive(_ data: Data, provider: String, action: String) {
+        guard let row = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+        if row["type"] as? String == "connection", let account = try? JSONDecoder().decode(AIConnectionInfo.self, from: data) {
+            accounts[provider] = account; messages[provider] = account.catalogSource; return
+        }
+        if let message = row["message"] as? String { messages[provider] = message }
+        if action == "login", let string = row["url"] as? String, let url = URL(string: string), url.scheme == "https",
+           let host = url.host, ["auth.openai.com", "auth0.openai.com", "chatgpt.com", "claude.ai", "platform.claude.com", "console.anthropic.com", "auth.anthropic.com"].contains(host) {
+            loginURL = url; NSWorkspace.shared.open(url)
+        }
+    }
+    func submitCode() {
+        guard let provider = loginProvider, let input = processes[provider]?.2, !loginCode.isEmpty else { return }
+        let data = Data((loginCode.trimmingCharacters(in: .whitespacesAndNewlines)+"\n").utf8)
+        loginCode = ""
+        DispatchQueue.global(qos: .utility).async { try? input.write(contentsOf: data) }
+    }
+    func cancelLogin() {
+        guard let provider = loginProvider else { return }
+        if let item = processes.removeValue(forKey: provider), item.1.isRunning { WorkerLifecycle.stop(item.1) }
+        busy.remove(provider); messages[provider] = "로그인 대기를 취소했습니다"
+        loginProvider = nil; loginURL = nil; loginCode = ""
+    }
+    func cleanup() {
+        for item in processes.values where item.1.isRunning { WorkerLifecycle.stop(item.1) }
+        processes.removeAll(); busy = []; loginCode = ""; loginURL = nil; loginProvider = nil
+    }
+}
+
+struct AIModelPicker: View {
+    @ObservedObject var connections: AIConnections
+    let provider: String
+    @Binding var selection: String
+    var body: some View {
+        Picker("모델", selection: $selection) {
+            Text("자동 · 계정 기본 모델").tag("")
+            ForEach(connections.accounts[provider]?.models ?? []) { model in Text(model.name).tag(model.id) }
+            if !selection.isEmpty && !(connections.accounts[provider]?.models.contains(where: { $0.id == selection }) ?? false) { Text(selection).tag(selection) }
+        }.accessibilityLabel("사용할 AI 모델")
+    }
+}
+
+// Compact selector for the chat composer. Both accounts use the same menu,
+// while the existing settings picker remains available for connection setup.
+struct AIChatModelMenu: View {
+    @Environment(\.lectureUIScale) private var uiScale
+    @ObservedObject var connections: AIConnections
+    @Binding var provider: String
+    @Binding var selection: String
+    var accessibilityName = "AI 모델 선택"
+    var selectedLabel: String {
+        if selection.isEmpty { return (provider == "claude" ? "Claude Code" : "Codex") + " · 기본 모델" }
+        return connections.accounts[provider]?.models.first(where: { $0.id == selection })?.name ?? selection
+    }
+    func choose(_ key: String, _ id: String) { provider = key; selection = id }
+    func choiceLabel(_ name: String, key: String, id: String) -> some View {
+        HStack { Text(name); if provider == key && selection == id { Image(systemName: "checkmark") } }
+    }
+    var body: some View {
+        Menu {
+            ForEach(["codex", "claude"], id: \.self) { key in
+                Section(key == "claude" ? "Claude Code" : "Codex") {
+                    Button { choose(key, "") } label: { choiceLabel("계정 기본 모델", key: key, id: "") }
+                    ForEach(connections.accounts[key]?.models ?? []) { model in
+                        Button { choose(key, model.id) } label: { choiceLabel(model.name, key: key, id: model.id) }
+                    }
+                    if provider == key && !selection.isEmpty && !(connections.accounts[key]?.models.contains(where: { $0.id == selection }) ?? false) {
+                        Button { choose(key, selection) } label: { choiceLabel(selection, key: key, id: selection) }
+                    }
+                }
+            }
+        } label: {
+            Text(selectedLabel + "  ⌄").lineLimit(1).truncationMode(.middle)
+                .font(.system(size: 11*uiScale)).foregroundStyle(ink.opacity(0.8))
+                .padding(.horizontal, 4*uiScale).padding(.vertical, 4*uiScale)
+        }
+        .menuStyle(.borderlessButton).menuIndicator(.hidden)
+        .accessibilityLabel(accessibilityName).accessibilityValue(selectedLabel)
+        .help("사용할 모델: \(selectedLabel)")
+    }
+}
+
+struct AIConnectionSettings: View {
+    @ObservedObject var connections: AIConnections
+    @Binding var provider: String
+    @Binding var modelName: String
+    @Binding var taskModels: AIModelRoutes
+    @Binding var vocabulary: String
+    @Binding var autoAnalysis: Bool
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Text("구독 계정 연결").font(.headline)
+            Text("서비스별로 한 번 로그인한 뒤 모델을 선택합니다. 이 Mac의 기존 CLI 로그인도 자동으로 연결됩니다.").font(.system(size: 12)).foregroundStyle(.secondary)
+            ForEach(["codex", "claude"], id: \.self) { key in
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Circle().fill(connections.accounts[key]?.connected == true ? teal : .gray).frame(width: 7, height: 7)
+                        Text(key == "codex" ? "Codex · ChatGPT" : "Claude Code · Claude").font(.system(size: 14, weight: .semibold))
+                        Spacer()
+                        if connections.busy.contains(key) { ProgressView().controlSize(.small) }
+                        Button("다시 확인") { connections.refresh(key) }.disabled(connections.busy.contains(key))
+                        Button(connections.accounts[key]?.connected == true ? "OAuth 다시 연결" : "OAuth 연결") { connections.login(key) }
+                            .disabled(connections.busy.contains(key) || connections.loginProvider != nil || connections.accounts[key]?.installed == false)
+                    }
+                    Text(connections.accounts[key]?.status ?? "연결 상태를 확인합니다").font(.system(size: 12)).foregroundStyle(teal)
+                    if let message = connections.messages[key] { Text(message).font(.system(size: 11)).foregroundStyle(.secondary) }
+                    if connections.accounts[key]?.installed == false {
+                        Link("공식 CLI 설치 안내", destination: URL(string: key == "codex" ? "https://developers.openai.com/codex/cli" : "https://code.claude.com/docs/en/setup")!)
+                    }
+                }.padding(14).background(.white, in: RoundedRectangle(cornerRadius: 10))
+            }
+            if let login = connections.loginProvider {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("브라우저에서 로그인하면 자동으로 연결됩니다.").font(.system(size: 12, weight: .medium))
+                    HStack {
+                        if let url = connections.loginURL { Button("로그인 페이지 열기") { NSWorkspace.shared.open(url) } }
+                        Button("로그인 취소") { connections.cancelLogin() }
+                    }
+                    if login == "claude" {
+                        HStack {
+                            SecureField("브라우저에 코드가 표시된 경우에만 붙여넣기", text: $connections.loginCode).textFieldStyle(.roundedBorder)
+                            Button("코드 전달") { connections.submitCode() }.disabled(connections.loginCode.isEmpty)
+                        }
+                    }
+                }.padding(14).background(teal.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+            }
+            Divider()
+            Text("기본 모델").font(.headline)
+            Picker("사용할 서비스", selection: $provider) { Text("Codex").tag("codex"); Text("Claude Code").tag("claude") }
+            AIModelPicker(connections: connections, provider: provider, selection: $modelName)
+            DisclosureGroup("모델 ID 직접 입력") { TextField("모델 ID", text: $modelName).textFieldStyle(.roundedBorder) }.font(.system(size: 11))
+            Text("작업별 모델").font(.headline)
+            ForEach(AIModelTask.allCases) { task in
+                AITaskModelRow(connections: connections, task: task, routes: $taskModels,
+                               fallback: AIModelSelection(provider: provider, model: modelName))
+            }
+            Text("제목에는 기본 모델을 사용합니다. 작업 중인 요청은 시작할 때의 모델로 마치고, 변경은 다음 요청부터 적용합니다.")
+                .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Toggle("누적 요약과 추천 질문 자동 갱신", isOn: $autoAnalysis)
+            TextField("전사에 참고할 용어·이름 (쉼표로 구분)", text: $vocabulary).textFieldStyle(.roundedBorder)
+            Text("질문·요약은 선택한 모델과 구독 사용량을 사용합니다. 음성은 이 Mac에서 전사합니다. 로그인 정보는 공식 CLI가 보관합니다.").font(.system(size: 11)).foregroundStyle(.secondary)
+        }.task { connections.refreshAll() }
+    }
+}
+
+struct AITaskModelRow: View {
+    @ObservedObject var connections: AIConnections
+    let task: AIModelTask
+    @Binding var routes: AIModelRoutes
+    let fallback: AIModelSelection
+    var selected: AIModelSelection { routes.selection(for: task, fallback: fallback) }
+    var usesDefault: Binding<Bool> {
+        Binding(get: { routes.overrides[task.rawValue] == nil }, set: { inherit in
+            if inherit { routes.overrides.removeValue(forKey: task.rawValue) }
+            else { routes.overrides[task.rawValue] = fallback }
+        })
+    }
+    var provider: Binding<String> {
+        Binding(get: { selected.provider }, set: { key in
+            routes.overrides[task.rawValue] = AIModelSelection(provider: key, model: AIModelSelection.defaultModel(for: key))
+        })
+    }
+    var model: Binding<String> {
+        Binding(get: { selected.model }, set: { value in
+            var choice = selected; choice.model = value; routes.overrides[task.rawValue] = choice
+        })
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(task.title).font(.system(size: 12, weight: .semibold))
+                Spacer()
+                Toggle("기본 모델 사용", isOn: usesDefault).toggleStyle(.checkbox)
+                    .accessibilityLabel(task.title + " 기본 모델 사용")
+            }
+            AIChatModelMenu(connections: connections, provider: provider, selection: model,
+                            accessibilityName: task.title + " 모델 선택")
+                .disabled(usesDefault.wrappedValue)
+        }.padding(12).background(.white, in: RoundedRectangle(cornerRadius: 10))
+    }
+}
