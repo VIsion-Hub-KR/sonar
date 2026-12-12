@@ -20,6 +20,31 @@ import Foundation
     }
 }
 
+// The distributed app carries its own Python and bridge scripts and keeps
+// records in the user's Library. A local build (projectRoot in config.json)
+// keeps using the project folder and its .venv.
+enum AppRuntime {
+    static let python = Bundle.main.resourceURL?.appendingPathComponent("Python/bin/python3.12")
+    static let distributed = python.map { FileManager.default.isExecutableFile(atPath: $0.path) } ?? false
+    static func recordRoot(_ projectRoot: String) -> URL {
+        guard projectRoot.isEmpty else { return URL(fileURLWithPath: projectRoot) }
+        let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Sonar")
+        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        return root
+    }
+    static func prepare(_ process: Process, script: String, project: URL, arguments: [String]) {
+        if distributed, let python, let resources = Bundle.main.resourceURL {
+            process.executableURL = python
+            // Never write bytecode into the signed bundle or read user packages.
+            process.arguments = ["-E", "-s", "-B", "-u", resources.appendingPathComponent("AIBridge/"+script).path] + arguments
+        } else {
+            process.executableURL = project.appendingPathComponent(".venv/bin/python")
+            process.arguments = ["-u", project.appendingPathComponent(script).path] + arguments
+        }
+        process.currentDirectoryURL = project
+    }
+}
+
 @MainActor final class AIClient {
     struct Job { let process: Process; let completed: (Result<String, Error>) -> Void }
     var jobs: [UUID: Job] = [:]
@@ -30,9 +55,8 @@ import Foundation
                                    progress: @escaping (String) -> Void = { _ in },
                                    completed: @escaping (Result<String, Error>) -> Void) -> UUID {
         let id = UUID(), process = Process(), output = Pipe(), input = Pipe()
-        process.executableURL = project.appendingPathComponent(".venv/bin/python")
-        process.arguments = ["-u", project.appendingPathComponent("ai_bridge.py").path, "--provider", provider] + (model.isEmpty ? [] : ["--model", model]) + images.flatMap { ["--image", $0.path] }
-        process.currentDirectoryURL = project
+        AppRuntime.prepare(process, script: "ai_bridge.py", project: project,
+                           arguments: ["--provider", provider] + (model.isEmpty ? [] : ["--model", model]) + images.flatMap { ["--image", $0.path] })
         process.standardInput = input; process.standardOutput = output
         process.standardError = FileHandle.nullDevice
         jobs[id] = Job(process: process, completed: completed)

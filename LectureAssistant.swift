@@ -230,7 +230,7 @@ struct HistoryEntry: Identifiable {
         signal(SIGPIPE, SIG_IGN)
         let configURL = Bundle.main.url(forResource: "config", withExtension: "json")!
         let config = try! JSONDecoder().decode(AppConfig.self, from: Data(contentsOf: configURL))
-        project = URL(fileURLWithPath: config.projectRoot)
+        project = AppRuntime.recordRoot(config.projectRoot)
         let id = UUID().uuidString
         let formatter = DateFormatter(); formatter.dateFormat = "yyyy-MM-dd_HH-mm-ss"
         run = project.appendingPathComponent("200 Work/Runs/" + formatter.string(from: Date()) + "_" + id.prefix(6))

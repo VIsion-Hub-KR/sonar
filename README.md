@@ -61,6 +61,16 @@ python3 install_app.py     # /Applications/Sonar.app 설치
 - 메모 편집기를 고쳤다면 `200 Work/Editor`에서 다시 빌드합니다(`build_editor.py`).
 - 기록은 이 폴더의 `200 Work/Runs/`에 저장됩니다. 저장소에는 포함하지 않습니다.
 
+## 배포용 .dmg 만들기 (관리자용)
+
+다른 Mac에서 바로 열리는 설치 파일을 만듭니다. Python을 앱에 넣으므로 받는 사람은 개발 도구가 필요 없습니다. 요약·질문·대화에는 여전히 Codex CLI 또는 Claude Code 로그인이 필요합니다.
+
+1. [Apple Developer Program](https://developer.apple.com/programs/)에 가입하고 `Developer ID Application` 인증서를 키체인에 설치합니다.
+2. 공증 프로필을 한 번 등록합니다: `xcrun notarytool store-credentials sonar-notary`
+3. 공개용 사본에서 위의 `.venv`를 만든 뒤 `python3 build.py --release`를 실행합니다. 서명·공증을 마친 `300 Outputs/Sonar-<버전>.dmg`가 나옵니다.
+
+`python3 build.py --release --test`는 인증서 없이 포장만 시험합니다. 이 파일은 다른 Mac에서 차단되므로 배포하지 않습니다. 배포본의 기록은 `~/Library/Application Support/Sonar/`에 저장됩니다.
+
 ## 데이터 처리
 
 - 음성 전사는 Mac 안에서 처리합니다.

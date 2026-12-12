@@ -6,9 +6,15 @@ import plistlib
 import subprocess
 import tempfile
 import shutil
+import sys
 from local_signing import signing_identity
 
 root = Path(__file__).resolve().parent
+# --release makes a .dmg for other Macs; --release --test signs it ad hoc.
+RELEASE = "--release" in sys.argv[1:]
+if RELEASE:
+    import release
+    release.preflight(root, test="--test" in sys.argv[1:])
 app = root / "300 Outputs/Sonar.app"
 # A bare segmented Picker leaks SwiftUI observation records on every redraw and
 # made long sessions lag (build84). Only SegmentedTabs in RecordingView may use it.
@@ -43,9 +49,11 @@ info = {
 (contents / "Info.plist").write_bytes(plistlib.dumps(info))
 from build_vad import build_vad, verify_vad, publish_vad
 speech_runtime = contents / "Resources/LocalSpeech"
-build_vad(root, speech_runtime)
+if RELEASE:
+    release.bundle_python(root, contents/"Resources")
+build_vad(root, speech_runtime, release.PYTHON_FROM_SPEECH if RELEASE else None)
 print("Local speech runtime:", verify_vad(speech_runtime))
-(contents / "Resources/config.json").write_text(json.dumps({"projectRoot": str(root)}, ensure_ascii=False))
+(contents / "Resources/config.json").write_text(json.dumps({"projectRoot": "" if RELEASE else str(root)}, ensure_ascii=False))
 shutil.copy2(root/"100 Docs/최종 문서 프롬프트.md", contents/"Resources/final-document-prompt.md")
 shutil.copy2(root/"record_links.py", contents/"Resources/record_links.py")
 shutil.copy2(root/"content-search.js", contents/"Resources/content-search.js")
@@ -73,6 +81,10 @@ subprocess.run(["swiftc", "-parse-as-library", "-O", "-target", "arm64-apple-mac
                 "-framework", "ScreenCaptureKit", "-framework", "AVFoundation", "-framework", "CoreMedia",
                 "-framework", "CoreImage", "-framework", "CryptoKit", "-framework", "Vision", "-framework", "Speech", "-framework", "WebKit"], check=True)
 temporary.replace(binary)
+if RELEASE:
+    release.package(root, staged_app, test="--test" in sys.argv[1:])
+    staging.cleanup()
+    raise SystemExit
 identity = signing_identity()
 subprocess.run(["codesign", "--force", "--sign", identity, "--timestamp=none",
                 "--identifier", "com.visionhub.locallecture", str(staged_app)], check=True)

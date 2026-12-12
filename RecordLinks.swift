@@ -32,8 +32,21 @@ struct RecordLink: Equatable {
     func needsSeparateWindow(currentID: String, captureActive: Bool, captureBusy: Bool) -> Bool {
         id != currentID && (captureActive || captureBusy)
     }
+    // Local builds register the link receiver in install_app.py. A distributed
+    // app has no installer, so it registers when a link is first copied.
+    static func registerReceiver() {
+        guard AppRuntime.distributed, let python = AppRuntime.python,
+              Bundle.main.bundlePath == "/Applications/Sonar.app",
+              let script = Bundle.main.url(forResource: "record_links", withExtension: "py") else { return }
+        let process = Process()
+        process.executableURL = python
+        process.arguments = ["-E", "-s", "-B", script.path, "install"]
+        process.standardOutput = FileHandle.nullDevice; process.standardError = FileHandle.nullDevice
+        try? process.run()
+    }
     @discardableResult static func copy(session: LectureSession, tab: String = "document") -> Bool {
         guard let link = RecordLink(id: session.id, tab: tab) else { return false }
+        registerReceiver()
         let htmlTitle = session.title.replacingOccurrences(of: "&", with: "&amp;")
             .replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;")
         let item = NSPasteboardItem()

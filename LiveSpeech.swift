@@ -91,7 +91,9 @@ final class LiveSpeech: @unchecked Sendable {
                     let data = try Data(contentsOf: runtime.appendingPathComponent("runtime.json"))
                     guard let config = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                           let executable = config["python_executable"] as? String else { throw self.failure("말소리 감지 실행 설정이 올바르지 않습니다.") }
-                    process.executableURL = URL(fileURLWithPath: executable)
+                    // Distributed apps store a path relative to the runtime folder.
+                    process.executableURL = executable.hasPrefix("/") ? URL(fileURLWithPath: executable)
+                        : runtime.appendingPathComponent(executable).standardizedFileURL
                     // Isolated Python bypasses the project's online-only .venv.
                     process.arguments = ["-I", "-S", "-u", runtime.appendingPathComponent("bootstrap.py").path]
                 } else {

@@ -3,6 +3,7 @@ __pycache__/
 .DS_Store
 node_modules/
 300 Outputs/*.app/
+300 Outputs/*.dmg
 200 Work/Runs/
 200 Work/Deleted Records/
 200 Work/QuestionFeedback/

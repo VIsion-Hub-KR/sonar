@@ -73,10 +73,8 @@ struct AIConnectionInfo: Codable {
     func launch(_ provider: String, action: String) {
         guard processes[provider] == nil else { if action == "login" { loginProvider = nil }; return }
         let process = Process(), output = Pipe(), input = Pipe(), token = UUID()
-        process.executableURL = project.appendingPathComponent(".venv/bin/python")
-        process.arguments = ["-u", project.appendingPathComponent("connection_bridge.py").path, "--provider", provider, "--action", action]
+        AppRuntime.prepare(process, script: "connection_bridge.py", project: project, arguments: ["--provider", provider, "--action", action])
         process.standardOutput = output; process.standardError = FileHandle.nullDevice; process.standardInput = input
-        process.currentDirectoryURL = project
         do { try process.run() }
         catch { messages[provider] = error.localizedDescription; if action == "login" { loginProvider = nil }; return }
         processes[provider] = (token, process, input.fileHandleForWriting)

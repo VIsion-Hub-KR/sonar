@@ -9,7 +9,7 @@ import subprocess
 import time
 
 
-def build_vad(root, destination):
+def build_vad(root, destination, bundled_python=None):
     root, destination = Path(root), Path(destination)
     site = root / ".venv/lib/python3.12/site-packages"
     python = root / ".venv/bin/python"
@@ -71,7 +71,7 @@ except Exception as error:
     sys.exit(1)
 ''')
     files.append({"path": "bootstrap.py", "sha256": hashlib.sha256((destination / "bootstrap.py").read_bytes()).hexdigest()})
-    manifest = {"schema_version": 1, "python_executable": str(python), "files": sorted(files, key=lambda x: x["path"])}
+    manifest = {"schema_version": 1, "python_executable": bundled_python or str(python), "files": sorted(files, key=lambda x: x["path"])}
     (destination / "runtime.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
     return manifest
 
@@ -82,7 +82,7 @@ def verify_vad(runtime):
     started = time.monotonic()
     silence = b"\0" * 3200
     packet = struct.pack("<Id", len(silence), 0.0) + silence
-    result = subprocess.run([manifest["python_executable"], "-I", "-S", "-u", str(runtime / "bootstrap.py")],
+    result = subprocess.run([str(runtime / manifest["python_executable"]), "-I", "-S", "-u", str(runtime / "bootstrap.py")],
                             input=packet, capture_output=True, timeout=10, cwd="/tmp")
     events = [json.loads(line) for line in result.stdout.splitlines()]
     if result.returncode or not any(event.get("type") == "ready" for event in events) or any(event.get("type") == "error" for event in events):

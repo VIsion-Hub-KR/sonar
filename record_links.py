@@ -180,7 +180,7 @@ def install(app=APP):
         raise ValueError("기록 링크 수신 파일이 없습니다.")
     folder = Path.home()/"Library/LaunchAgents"; folder.mkdir(parents=True, exist_ok=True)
     target = folder/(LABEL+".plist")
-    config = {"Label": LABEL, "ProgramArguments": [sys.executable, str(script), "serve"],
+    config = {"Label": LABEL, "ProgramArguments": [sys.executable, "-B", str(script), "serve"],
               "Sockets": {"RecordLinks": {"SockNodeName": "127.0.0.1", "SockServiceName": str(PORT),
                                            "SockFamily": "IPv4", "SockType": "stream", "SockProtocol": "TCP"}},
               "ProcessType": "Background", "Nice": 10, "ExitTimeOut": 5}
