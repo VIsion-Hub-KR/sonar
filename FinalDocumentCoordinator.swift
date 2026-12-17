@@ -64,6 +64,7 @@ import Foundation
                 self.writeDocumentAudit(latest, target: target, provider: provider, model: model, attempt: attempt)
                 self.finishDocumentJob(path)
                 if self.run == target { self.captureStatus = "기록 종료 · 최종 문서가 저장됐습니다" }
+                self.runPostDocumentHook(target: target)
                 self.cleanupFinalMedia(for: HistoryEntry(run: target, session: latest))
             } catch {
                 self.finishDocumentJob(path)

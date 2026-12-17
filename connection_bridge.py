@@ -11,7 +11,7 @@ import sys
 import tempfile
 import time
 from urllib.parse import urlparse
-from ai_bridge import commands, environment, executable
+from ai_bridge import CLI, commands, environment, executable
 
 
 def emit(kind, **values):
@@ -22,7 +22,7 @@ def official_url(value):
     parsed = urlparse(value)
     return parsed.scheme == "https" and parsed.hostname in {
         "auth.openai.com", "auth0.openai.com", "chatgpt.com", "claude.ai",
-        "platform.claude.com", "console.anthropic.com", "auth.anthropic.com"}
+        "platform.claude.com", "console.anthropic.com", "auth.anthropic.com", "accounts.google.com"}
 
 
 class JSONProcess:
@@ -126,6 +126,18 @@ def status(provider):
                 value["catalogSource"] = "Codex 계정에서 조회한 모델"
             finally:
                 client.close()
+        elif provider == "antigravity":
+            auth = subprocess.run([executable(provider), "login", "--status"], env=environment(), cwd=folder,
+                                  capture_output=True, text=True, timeout=20)
+            value["connected"] = auth.returncode == 0
+            if value["connected"]:
+                value["status"] = "Google 계정 연결됨" + (" · Google OAuth" if "Google OAuth" in auth.stdout else "")
+            # `agy models` lists the account's picker without a model request.
+            listed = subprocess.run([executable(provider), "models"], env=environment(), cwd=folder,
+                                    capture_output=True, text=True, timeout=30)
+            rows = [line.split("\t", 1) for line in listed.stdout.splitlines() if "\t" in line]
+            value["models"] = [{"id": key.strip(), "name": name.strip(), "description": ""} for key, name in rows if key.strip()]
+            value["catalogSource"] = "Antigravity에서 조회한 모델"
         else:
             auth = subprocess.run([executable(provider), "auth", "status"], env=environment(), cwd=folder, capture_output=True, text=True, timeout=15)
             try:
@@ -177,7 +189,8 @@ def login(provider):
                 client.close()
         else:
             master, slave = pty.openpty()
-            proc = subprocess.Popen([executable(provider), "auth", "login", "--claudeai"], cwd=folder, env=environment(), stdin=slave, stdout=slave, stderr=slave)
+            login_args = ["login"] if provider == "antigravity" else ["auth", "login", "--claudeai"]
+            proc = subprocess.Popen([executable(provider)] + login_args, cwd=folder, env=environment(), stdin=slave, stdout=slave, stderr=slave)
             os.close(slave)
             selector = selectors.DefaultSelector(); selector.register(master, selectors.EVENT_READ)
             selector.register(sys.stdin, selectors.EVENT_READ)
@@ -205,7 +218,7 @@ def login(provider):
                 if proc.poll() is None:
                     raise TimeoutError("로그인 대기 시간이 초과됐습니다.")
                 if proc.returncode:
-                    raise RuntimeError("Claude 로그인을 완료하지 못했습니다. 다시 시도해 주세요.")
+                    raise RuntimeError(CLI[provider][1] + " 로그인을 완료하지 못했습니다. 다시 시도해 주세요.")
             finally:
                 selector.close(); os.close(master)
                 if proc.poll() is None:
@@ -214,7 +227,7 @@ def login(provider):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--provider", choices=["codex", "claude"], required=True)
+    parser.add_argument("--provider", choices=list(CLI), required=True)
     parser.add_argument("--action", choices=["status", "login"], default="status")
     args = parser.parse_args()
     try:

@@ -32,7 +32,7 @@ info = {
     "CFBundleName": "Sonar",
     "CFBundleDisplayName": "Sonar",
     "CFBundleIdentifier": "com.visionhub.locallecture",
-    "CFBundleVersion": "107",
+    "CFBundleVersion": "114",
     "CFBundleURLTypes": [{"CFBundleURLName": "com.visionhub.locallecture.record", "CFBundleURLSchemes": ["lecturehelper"], "CFBundleTypeRole": "Viewer"}],
     "CFBundleShortVersionString": "2.1.0",
     "CFBundleExecutable": "LectureAssistant",
@@ -76,7 +76,7 @@ binary = contents / "MacOS/LectureAssistant"
 temporary = binary.with_suffix(".building")
 subprocess.run(["swiftc", "-parse-as-library", "-O", "-target", "arm64-apple-macos15.0",
                 *[str(root / name) for name in ["LectureAssistant.swift", "AudioFileImport.swift", "AudioImportCoordinator.swift", "RecordLinks.swift", "LecturePlayback.swift", "AudioTextAlignment.swift", "AcousticEcho.swift", "UIScale.swift", "PersonalNotes.swift", "PersonalNotesPane.swift", "FloatingPersonalNotes.swift", "RecordingView.swift", "SheetOutsideDismiss.swift", "TranscriptPane.swift", "MarkdownPane.swift", "ContentSearch.swift", "SummaryMethod.swift", "FinalDocumentMethod.swift", "FinalDocumentCoordinator.swift", "FinalMediaCleanup.swift", "QuestionMethod.swift", "QuestionPipeline.swift", "QuestionCoordinator.swift", "LiveNotes.swift", "ScreenContext.swift", "LectureState.swift", "AIClient.swift", "AIConnections.swift", "CaptureEngine.swift", "CaptureControls.swift", "ScreenHoverPreview.swift", "CaptureSettings.swift", "WorkerLifecycle.swift", "LiveSpeech.swift", "SpeechStream.swift"]],
-                str(root/"QuestionFeedback.swift"), str(root/"QuestionFeedbackController.swift"), str(root/"QuestionFeedbackView.swift"),
+                str(root/"QuestionFeedback.swift"), str(root/"QuestionFeedbackController.swift"), str(root/"QuestionFeedbackView.swift"), str(root/"PostDocumentHook.swift"),
                 *native_echo, "-o", str(temporary), "-framework", "SwiftUI", "-framework", "AppKit",
                 "-framework", "ScreenCaptureKit", "-framework", "AVFoundation", "-framework", "CoreMedia",
                 "-framework", "CoreImage", "-framework", "CryptoKit", "-framework", "Vision", "-framework", "Speech", "-framework", "WebKit"], check=True)

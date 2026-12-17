@@ -1,6 +1,25 @@
 import AppKit
 import SwiftUI
 
+enum AIProvider {
+    static let all = ["codex", "claude", "antigravity"]
+    static let loginHosts: Set<String> = ["auth.openai.com", "auth0.openai.com", "chatgpt.com", "claude.ai", "platform.claude.com",
+                                         "console.anthropic.com", "auth.anthropic.com", "accounts.google.com"]
+    static func title(_ key: String) -> String {
+        switch key { case "claude": return "Claude Code"; case "antigravity": return "Antigravity"; default: return "Codex" }
+    }
+    static func accountTitle(_ key: String) -> String {
+        switch key { case "claude": return "Claude Code · Claude"; case "antigravity": return "Antigravity · Google"; default: return "Codex · ChatGPT" }
+    }
+    static func setupURL(_ key: String) -> URL {
+        switch key {
+        case "claude": return URL(string: "https://code.claude.com/docs/en/setup")!
+        case "antigravity": return URL(string: "https://antigravity.google")!
+        default: return URL(string: "https://developers.openai.com/codex/cli")!
+        }
+    }
+}
+
 struct AIModelSelection: Codable, Equatable {
     var provider: String
     var model: String
@@ -63,7 +82,7 @@ struct AIConnectionInfo: Codable {
     let project: URL
     var processes: [String: (UUID, Process, FileHandle)] = [:]
     init(project: URL) { self.project = project }
-    func refreshAll() { refresh("codex"); refresh("claude") }
+    func refreshAll() { AIProvider.all.forEach(refresh) }
     func refresh(_ provider: String) { launch(provider, action: "status") }
     func login(_ provider: String) {
         guard loginProvider == nil else { return }
@@ -111,7 +130,7 @@ struct AIConnectionInfo: Codable {
         }
         if let message = row["message"] as? String { messages[provider] = message }
         if action == "login", let string = row["url"] as? String, let url = URL(string: string), url.scheme == "https",
-           let host = url.host, ["auth.openai.com", "auth0.openai.com", "chatgpt.com", "claude.ai", "platform.claude.com", "console.anthropic.com", "auth.anthropic.com"].contains(host) {
+           let host = url.host, AIProvider.loginHosts.contains(host) {
             loginURL = url; NSWorkspace.shared.open(url)
         }
     }
@@ -155,7 +174,7 @@ struct AIChatModelMenu: View {
     @Binding var selection: String
     var accessibilityName = "AI 모델 선택"
     var selectedLabel: String {
-        if selection.isEmpty { return (provider == "claude" ? "Claude Code" : "Codex") + " · 기본 모델" }
+        if selection.isEmpty { return AIProvider.title(provider) + " · 기본 모델" }
         return connections.accounts[provider]?.models.first(where: { $0.id == selection })?.name ?? selection
     }
     func choose(_ key: String, _ id: String) { provider = key; selection = id }
@@ -164,8 +183,8 @@ struct AIChatModelMenu: View {
     }
     var body: some View {
         Menu {
-            ForEach(["codex", "claude"], id: \.self) { key in
-                Section(key == "claude" ? "Claude Code" : "Codex") {
+            ForEach(AIProvider.all, id: \.self) { key in
+                Section(AIProvider.title(key)) {
                     Button { choose(key, "") } label: { choiceLabel("계정 기본 모델", key: key, id: "") }
                     ForEach(connections.accounts[key]?.models ?? []) { model in
                         Button { choose(key, model.id) } label: { choiceLabel(model.name, key: key, id: model.id) }
@@ -197,11 +216,11 @@ struct AIConnectionSettings: View {
         VStack(alignment: .leading, spacing: 18) {
             Text("구독 계정 연결").font(.headline)
             Text("서비스별로 한 번 로그인한 뒤 모델을 선택합니다. 이 Mac의 기존 CLI 로그인도 자동으로 연결됩니다.").font(.system(size: 12)).foregroundStyle(.secondary)
-            ForEach(["codex", "claude"], id: \.self) { key in
+            ForEach(AIProvider.all, id: \.self) { key in
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         Circle().fill(connections.accounts[key]?.connected == true ? teal : .gray).frame(width: 7, height: 7)
-                        Text(key == "codex" ? "Codex · ChatGPT" : "Claude Code · Claude").font(.system(size: 14, weight: .semibold))
+                        Text(AIProvider.accountTitle(key)).font(.system(size: 14, weight: .semibold))
                         Spacer()
                         if connections.busy.contains(key) { ProgressView().controlSize(.small) }
                         Button("다시 확인") { connections.refresh(key) }.disabled(connections.busy.contains(key))
@@ -211,7 +230,7 @@ struct AIConnectionSettings: View {
                     Text(connections.accounts[key]?.status ?? "연결 상태를 확인합니다").font(.system(size: 12)).foregroundStyle(teal)
                     if let message = connections.messages[key] { Text(message).font(.system(size: 11)).foregroundStyle(.secondary) }
                     if connections.accounts[key]?.installed == false {
-                        Link("공식 CLI 설치 안내", destination: URL(string: key == "codex" ? "https://developers.openai.com/codex/cli" : "https://code.claude.com/docs/en/setup")!)
+                        Link("공식 CLI 설치 안내", destination: AIProvider.setupURL(key))
                     }
                 }.padding(14).background(.white, in: RoundedRectangle(cornerRadius: 10))
             }
@@ -222,7 +241,7 @@ struct AIConnectionSettings: View {
                         if let url = connections.loginURL { Button("로그인 페이지 열기") { NSWorkspace.shared.open(url) } }
                         Button("로그인 취소") { connections.cancelLogin() }
                     }
-                    if login == "claude" {
+                    if login != "codex" {
                         HStack {
                             SecureField("브라우저에 코드가 표시된 경우에만 붙여넣기", text: $connections.loginCode).textFieldStyle(.roundedBorder)
                             Button("코드 전달") { connections.submitCode() }.disabled(connections.loginCode.isEmpty)
@@ -232,7 +251,7 @@ struct AIConnectionSettings: View {
             }
             Divider()
             Text("기본 모델").font(.headline)
-            Picker("사용할 서비스", selection: $provider) { Text("Codex").tag("codex"); Text("Claude Code").tag("claude") }
+            Picker("사용할 서비스", selection: $provider) { ForEach(AIProvider.all, id: \.self) { Text(AIProvider.title($0)).tag($0) } }
             AIModelPicker(connections: connections, provider: provider, selection: $modelName)
             DisclosureGroup("모델 ID 직접 입력") { TextField("모델 ID", text: $modelName).textFieldStyle(.roundedBorder) }.font(.system(size: 11))
             Text("작업별 모델").font(.headline)

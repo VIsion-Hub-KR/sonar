@@ -1,4 +1,4 @@
-"""Text/image adapters for the user's signed-in Codex / Claude Code CLIs.
+"""Text/image adapters for the user's signed-in Codex / Claude Code / Antigravity CLIs.
 
 No keys, tokens or login files are copied. Prompts go through stdin; no model
 tools, MCP servers or workspace instructions are exposed to lecture material.
@@ -30,17 +30,29 @@ SYSTEM = """너는 한국어 강의 기록 도우미이자 자유롭게 대화�
 def environment():
     env = dict(os.environ)
     for key in list(env):
-        if key.startswith(("ANTHROPIC_", "CLAUDE_CODE_OAUTH", "OPENAI_API_", "CODEX_API_")) or key in {"CLAUDECODE", "CODEX_THREAD_ID", "CODEX_SESSION_ID"}:
+        # Subscription logins only: drop API-key and cloud-billing routes.
+        if key.startswith(("ANTHROPIC_", "CLAUDE_CODE_OAUTH", "OPENAI_API_", "CODEX_API_", "GEMINI_API_", "GOOGLE_API_", "GOOGLE_GENAI_")) or key in {
+                "CLAUDECODE", "CODEX_THREAD_ID", "CODEX_SESSION_ID", "GOOGLE_APPLICATION_CREDENTIALS", "GOOGLE_CLOUD_PROJECT"}:
             env.pop(key, None)
     env["PATH"] = os.pathsep.join([str(Path.home()/".local/bin"), "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", env.get("PATH", "")])
     env["NO_COLOR"] = "1"
     return env
 
 
+CLI = {"codex": ("codex", "Codex"), "claude": ("claude", "Claude Code"), "antigravity": ("agy", "Antigravity")}
+
+# Antigravity has no tool switch in print mode. It may read the request's own
+# image files (outside these roots); files, commands, web and MCP stay denied.
+ANTIGRAVITY_SETTINGS = json.dumps({"permissions": {"deny": [
+    "read_file(/Users)", "read_file(/Volumes)", "read_file(/etc)", "read_file(/private/etc)",
+    "read_file(/Library)", "read_file(/opt)", "write_file(*)", "command(*)", "read_url(*)", "mcp(*)"]}})
+
+
 def executable(provider):
-    value = shutil.which("claude" if provider == "claude" else "codex", path=environment()["PATH"])
+    name, title = CLI.get(provider, CLI["codex"])
+    value = shutil.which(name, path=environment()["PATH"])
     if not value:
-        raise RuntimeError(("Claude Code" if provider == "claude" else "Codex") + " CLI가 설치되어 있지 않습니다.")
+        raise RuntimeError(title + " CLI가 설치되어 있지 않습니다.")
     return value
 
 
@@ -61,12 +73,17 @@ def commands(provider, cwd, model="", images=()):
                 "-c", "developer_instructions=" + json.dumps(SYSTEM, ensure_ascii=False)]
         for path, _, _ in images:
             args += ["--image", str(path)]
+    elif provider == "antigravity":
+        args = [executable(provider), "--output-format", "stream-json", "--input-format", "stream-json",
+                "--disable-slash-commands", "--sandbox", "--settings", ANTIGRAVITY_SETTINGS, "--print-timeout", "0s"]
     else:
         raise ValueError("지원하지 않는 AI 연결입니다.")
     if model.strip():
         args += ["--model", model.strip()]
     if provider == "codex":
         args += ["-"]
+    elif provider == "antigravity":
+        args += ["-p="]
     return args
 
 
@@ -89,7 +106,20 @@ def load_images(paths):
     return images
 
 
-def input_message(provider, prompt, images):
+def input_message(provider, prompt, images, cwd=None):
+    if provider == "antigravity":
+        # Print mode accepts text blocks only, so images go in as files in the
+        # request's temporary workspace and the model opens them itself.
+        names = []
+        for index, (path, media, data) in enumerate(images, 1):
+            name = f"image-{index}." + ("jpg" if media == "image/jpeg" else "png")
+            (Path(cwd)/name).write_bytes(data); names.append(name)
+        lead = SYSTEM + "\n이미지 파일을 여는 것 외에는 도구를 쓰지 마라."
+        if names:
+            lead += "\n\n화면 이미지는 현재 폴더의 다음 파일이다. 순서대로 열어 확인해라.\n" + "\n".join(
+                f"화면 이미지 {i}: {name}" for i, name in enumerate(names, 1))
+        return json.dumps({"event": "user", "message": {"role": "user", "content": [
+            {"type": "text", "text": lead + "\n\n" + prompt}]}}, ensure_ascii=False) + "\n"
     if provider != "claude" or not images:
         return prompt
     content = []
@@ -109,6 +139,18 @@ def extract(event, provider):
         if event.get("type") in {"error", "turn.failed"}:
             error = event.get("error", event)
             raise RuntimeError(error.get("message", str(error)))
+    elif provider == "antigravity":
+        if event.get("event") == "step_update":
+            step = event.get("step_update", {})
+            if step.get("step_type") == "agent_response" and step.get("text_delta"):
+                return step["text_delta"], False
+        if event.get("event") == "result":
+            result = event.get("result", {})
+            if result.get("status") != "SUCCESS":
+                raise RuntimeError(result.get("error") or "Antigravity 응답 오류")
+            if not result.get("response", "").strip() and result.get("denied_actions"):
+                raise RuntimeError("Antigravity가 허용되지 않은 도구를 쓰려다 멈췄습니다. 다시 시도해 주세요.")
+            return result.get("response", ""), True
     else:
         if event.get("type") == "stream_event":
             delta = event.get("event", {}).get("delta", {})
@@ -137,7 +179,7 @@ def ask(provider, prompt, model="", progress=None, images=()):
         with error_path.open("w+") as errors:
             proc = subprocess.Popen(commands(provider, root, model, attachments), cwd=root, env=environment(), stdin=subprocess.PIPE,
                                     stdout=subprocess.PIPE, stderr=errors, text=True, bufsize=1)
-            proc.stdin.write(input_message(provider, prompt, attachments))
+            proc.stdin.write(input_message(provider, prompt, attachments, root))
             proc.stdin.close()
             text = ""
             try:
@@ -164,7 +206,7 @@ def ask(provider, prompt, model="", progress=None, images=()):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--provider", choices=["codex", "claude"], required=True)
+    p.add_argument("--provider", choices=list(CLI), required=True)
     p.add_argument("--model", default="")
     p.add_argument("--image", action="append", default=[])
     a = p.parse_args()

@@ -141,6 +141,9 @@ struct HistoryEntry: Identifiable {
     @Published var questionText = ""
     @Published var chatBusy = false
     @Published var documentBusy = false
+    @Published var postDocumentHook: [String: PostDocumentHookState] = [:]
+    @Published var postDocumentHookQueue: [URL] = []
+    var postDocumentHookForced: Set<String> = []
     let contentSearch = ContentSearch()
     @Published var selectedTab = "record" { didSet { contentSearch.resetTarget() } }
     @Published var assistantTab = "recommendations"
@@ -241,6 +244,7 @@ struct HistoryEntry: Identifiable {
         wireCallbacks(); refreshDevices(); loadHistory()
         _ = questionFeedback
         recoverInterruptedDocuments()
+        recoverPostDocumentHooks()
         recoverInterruptedAudioImports()
         cleanupCompletedMedia()
         // Reopen the last selected record, including completed Markdown notes.
@@ -255,7 +259,7 @@ struct HistoryEntry: Identifiable {
         partialTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in Task { @MainActor in self?.refreshPartials() } }
     }
     var partialText: String { partialDisplay.text }
-    var providerTitle: String { provider == "claude" ? "Claude Code" : "Codex" }
+    var providerTitle: String { AIProvider.title(provider) }
     var elapsed: Double { session.elapsed + (captureStartedAt.map { ProcessInfo.processInfo.systemUptime - $0 } ?? 0) }
     var resolvedMicrophoneID: String? {
         if selectedMicrophone == "none" { return nil }

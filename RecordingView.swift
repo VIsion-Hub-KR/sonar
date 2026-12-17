@@ -301,6 +301,7 @@ struct RecordingView: View {
                 Button { model.requestAnalysis(force: true) } label: { Image(systemName: "arrow.clockwise") }
                     .help("누적 요약 새로 고침").accessibilityLabel("누적 요약 새로 고침").disabled(model.analysisBusy || model.session.paragraphs.isEmpty)
             } else if model.selectedTab == "document" {
+                PostDocumentHookButton(model: model)
                 if model.documentBusy || model.documentAfterAnalysis { ProgressView().controlSize(.mini) }
                 Button { Task { await model.requestDocument() } } label: { Image(systemName: "arrow.clockwise") }
                     .help(model.session.document.isEmpty ? "문서 만들기" : "다시 정리").accessibilityLabel(model.session.document.isEmpty ? "문서 만들기" : "다시 정리")
