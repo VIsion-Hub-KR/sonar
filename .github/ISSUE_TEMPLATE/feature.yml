@@ -1,0 +1,27 @@
+name: 기능 요청
+description: 새 기능이나 바꾸고 싶은 동작을 적습니다.
+title: "[기능] "
+labels: [enhancement]
+body:
+  - type: textarea
+    id: want
+    attributes:
+      label: 원하는 것
+      description: 무엇이 되면 좋은지 한두 문장으로 적습니다.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: 왜 필요한가요
+      description: 지금 무엇이 불편한지 적습니다.
+  - type: textarea
+    id: reference
+    attributes:
+      label: 참고할 것
+      description: "비슷하게 동작하는 앱, 캡처, 링크"
+  - type: textarea
+    id: decided
+    attributes:
+      label: 정해진 것
+      description: "이미 정한 선택(위치, 단축키, 예외 등)"
