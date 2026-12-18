@@ -161,7 +161,7 @@ import Foundation
               (value.audioImport == nil || value.audioImport?.state == "complete"), documentTokens[path] == nil,
               !mediaCleanupPaths.contains(path),
               !(target == run && (captureActive || captureBusy || importingAudio)),
-              FinalMediaCleanup.directories.contains(where: { FileManager.default.fileExists(atPath: target.appendingPathComponent($0).path) }) else { return }
+              FinalMediaCleanup.needsCleanup(target) else { return }
         mediaCleanupPaths.insert(path)
         if target == run { playback.stop() }
         let root = project.appendingPathComponent("200 Work/Runs")
