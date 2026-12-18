@@ -30,18 +30,20 @@ struct RecordingFilesView: View {
     @State var files: [URL] = []
     func refresh() {
         files = ((try? FileManager.default.contentsOfDirectory(at: run.appendingPathComponent("recordings"), includingPropertiesForKeys: nil)) ?? [])
-            .filter { $0.pathExtension == "wav" }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+            .filter { ["wav", "mp3"].contains($0.pathExtension) }.sorted { $0.lastPathComponent < $1.lastPathComponent }
     }
     func label(_ file: URL) -> String {
         let meta = (try? JSONSerialization.jsonObject(with: Data(contentsOf: file.deletingPathExtension().appendingPathExtension("json")))) as? [String: Any]
+        let start = meta?["start"] as? Double ?? 0
+        if file.pathExtension == "mp3" { return timeLabel(start) + "부터 · " + timeLabel(max(0, (meta?["end"] as? Double ?? start)-start)) + " · MP3" }
         let bytes = ((try? FileManager.default.attributesOfItem(atPath: file.path)[.size]) as? NSNumber)?.doubleValue ?? 44
-        return timeLabel(meta?["start"] as? Double ?? 0) + "부터 · " + timeLabel(max(0, bytes-44)/32_000)
+        return timeLabel(start) + "부터 · " + timeLabel(max(0, bytes-44)/32_000)
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack { Text("녹음본").font(.title2.bold()); Spacer(); Button("새로고침") { refresh() }; Button("닫기") { dismiss() } }
-            Text("마이크와 컴퓨터 소리를 함께 저장합니다. 최종 문서를 저장하면 녹음본과 화면 원본을 자동 삭제합니다.").font(.callout).foregroundStyle(.secondary)
-            if files.isEmpty { Text("저장된 녹음본이 없습니다. 최종 문서가 저장된 기록의 원본은 자동 정리됩니다.").foregroundStyle(.secondary) }
+            Text("마이크와 컴퓨터 소리를 함께 저장합니다. 최종 문서를 저장하면 화면 이미지는 지우고 녹음본은 64k MP3로 줄여 보관합니다.").font(.callout).foregroundStyle(.secondary)
+            if files.isEmpty { Text("저장된 녹음본이 없습니다. 2026-12-18 이전에 최종 문서를 저장한 기록은 녹음본이 정리됐습니다.").foregroundStyle(.secondary) }
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     ForEach(files, id: \.path) { file in

@@ -75,6 +75,8 @@ python3 install_app.py     # /Applications/Sonar.app 설치
 
 - 음성 전사는 Mac 안에서 처리합니다.
 - 요약·질문·대화에는 선택한 AI 서비스로 전사 텍스트를 보냅니다. 화면 요약을 켜면 선택한 화면 이미지도 보냅니다.
+- 최종 문서를 저장하면 화면 이미지와 전사용 음성 조각을 지웁니다. 녹음본은 남깁니다.
+- [LAME](https://lame.sourceforge.io/)(`brew install lame`)이 있으면 녹음본을 64kbps MP3로 줄여 보관합니다. WAV보다 약 75% 작습니다. 없으면 WAV를 그대로 둡니다.
 
 ## 포함한 외부 코드
 

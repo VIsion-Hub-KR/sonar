@@ -12,6 +12,13 @@ struct LectureAudioClip: Equatable {
         return files.filter { $0.pathExtension == "json" }.compactMap { meta in
             guard let object = try? JSONSerialization.jsonObject(with: Data(contentsOf: meta)) as? [String: Any],
                   let start = object["start"] as? Double, start.isFinite, start >= 0 else { return nil }
+            // A finished record keeps its recording as MP3; its metadata end was
+            // written from the WAV length during conversion.
+            let mp3 = meta.deletingPathExtension().appendingPathExtension("mp3")
+            if FileManager.default.fileExists(atPath: mp3.path) {
+                guard let end = object["end"] as? Double, end > start else { return nil }
+                return Self(url: mp3, start: start, end: end)
+            }
             let wav = meta.deletingPathExtension().appendingPathExtension("wav")
             guard let bytes = try? FileManager.default.attributesOfItem(atPath: wav.path)[.size] as? NSNumber,
                   bytes.intValue > 44 else { return nil }
@@ -107,7 +114,8 @@ struct LectureAudioClip: Equatable {
         player.pause(); engaged = true; position = target; error = ""
         if index != clipIndex {
             clipIndex = index
-            let item = AVPlayerItem(url: clips[index].url)
+            // Precise timing keeps MP3 seeks on the transcript time.
+            let item = AVPlayerItem(asset: AVURLAsset(url: clips[index].url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true]))
             item.audioTimePitchAlgorithm = .timeDomain
             player.replaceCurrentItem(with: item)
         }
