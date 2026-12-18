@@ -1,0 +1,44 @@
+name: 버그 신고
+description: 앱이 예상과 다르게 동작할 때 씁니다.
+title: "[버그] "
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: 무슨 일이 있었나요
+      description: 본 그대로 적습니다. 스크린샷은 여기에 끌어다 놓으면 붙습니다.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 다시 겪는 순서
+      placeholder: |
+        1. 기록을 시작한다
+        2. 최종 문서를 만든다
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 원래 어떻게 되어야 하나요
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 앱 빌드 번호
+      description: Sonar 메뉴의 "Sonar에 관하여"에 나옵니다.
+      placeholder: 예) 115
+  - type: dropdown
+    id: ai
+    attributes:
+      label: 쓰는 AI 서비스
+      options: [Codex, Claude, Antigravity, 해당 없음]
+  - type: textarea
+    id: environment
+    attributes:
+      label: 그 밖의 환경
+      description: macOS 버전, 마이크·소리 입력, 기록 길이 등 관련 있어 보이는 것
