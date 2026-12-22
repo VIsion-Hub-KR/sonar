@@ -131,88 +131,12 @@ struct RecordingView: View {
                         historySidebarWidth = Double(sidebarWidth(in: geometry.size.width) / uiScale)
                     }.frame(width: 9*uiScale, height: geometry.size.height)
                 }
-                VStack(alignment: .leading, spacing: 0*uiScale) {
-                    HStack {
-                        TextField("강의 제목", text: $model.session.title).font(.system(size: 20*uiScale, weight: .semibold)).textFieldStyle(.plain).onSubmit { model.persist() }
-                        Spacer()
-                        Button { model.copyTranscript() } label: { Label(model.copied ? "복사됨" : "전사 전체 복사", systemImage: model.copied ? "checkmark" : "doc.on.doc") }
-                            .labelStyle(.iconOnly).help(model.copied ? "복사됨" : "전사 전체 복사").accessibilityLabel("전사 전체 복사")
-                            .disabled(!model.captureActive && model.session.paragraphs.isEmpty && model.partialText.isEmpty)
-                    }.padding(.bottom, 4*uiScale)
-                    HStack(spacing: 8*uiScale) {
-                        Text(RecordDate.label(model.session.createdAt))
-                        Text("·")
-                        if model.captureActive {
-                            TimelineView(.periodic(from: .now, by: 1)) { _ in Text(timeLabel(model.elapsed)).monospacedDigit() }
-                        } else { Text(timeLabel(model.elapsed)).monospacedDigit() }
-                        Text("·"); Text("\(model.session.paragraphs.count)개 문단")
-                        if model.session.closedAt != nil { Text("기록 완료").foregroundStyle(teal) }
-                    }.font(.system(size: 11*uiScale)).foregroundStyle(.secondary).lineLimit(1).padding(.bottom, 8*uiScale)
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 8*uiScale) { recordViewPicker.fixedSize(); Spacer(minLength: 4); contentActions.fixedSize() }
-                        VStack(alignment: .leading, spacing: 5*uiScale) { recordViewPicker; HStack { Spacer(); contentActions } }
-                    }.padding(.bottom, 8*uiScale)
-                    if !model.captureError.isEmpty {
-                        HStack {
-                            Text(model.captureError).textSelection(.enabled)
-                            if model.captureError.contains("권한") { Button("설정 열기") { model.openPermissions(speech: model.captureError.contains("음성 인식")) } }
-                        }.font(.system(size: 12*uiScale)).foregroundStyle(.orange).padding(.bottom, 12*uiScale)
-                    }
-                    ContentSearchBar(search: model.contentSearch)
-                    content
-                    if model.selectedTab != "transcript" && (model.captureActive || !model.partialText.isEmpty || (model.session.closedAt == nil && !model.session.paragraphs.isEmpty)) {
-                        Divider().padding(.top, 6*uiScale)
-                        LiveSpeechPreview(partials: model.partialDisplay, paragraphs: model.session.paragraphs, expanded: $liveTranscriptExpanded)
-                            .padding(.top, 5*uiScale)
-                    }
-                    if model.importingAudio {
-                        AudioImportStatusView(progress: model.audioImportProgress, cancel: model.cancelAudioImport)
-                    }
-                    AudioPlaybackBar(playback: model.playback, alignment: model.playback.alignment, recording: model.captureActive)
-                    captureBar
-                }.padding(12*uiScale).frame(width: max(340*uiScale, available-rightWidth-9*uiScale), height: geometry.size.height, alignment: .topLeading)
-                ColumnResizeDivider { delta in
-                    let width = min(max(280*uiScale, assistantWidth(in: available)-delta), max(280*uiScale, available-349*uiScale))
-                    assistantPanelRatio = Double(width / available)
-                }.frame(width: 9*uiScale, height: geometry.size.height)
-                VStack(spacing: 0*uiScale) {
-                    HStack(spacing: 8*uiScale) {
-                        SegmentedTabs(title: "Sonar 패널", tags: ["recommendations", "chat", "notes"], labels: ["추천 질문", "AI 대화", "내 메모"],
-                                      selection: model.assistantTab) { model.assistantTab = $0 }
-                            .equatable().labelsHidden().controlSize(scaledControlSize)
-                        if model.assistantTab == "recommendations" {
-                            if model.session.recommendationHistory.count > model.currentQuestions.count {
-                                Button { showPreviousQuestions.toggle() } label: { Image(systemName: showPreviousQuestions ? "clock.fill" : "clock") }
-                                    .help(showPreviousQuestions ? "현재 추천만 보기" : "이전 추천도 보기")
-                                    .accessibilityLabel(showPreviousQuestions ? "현재 추천만 보기" : "이전 추천도 보기")
-                            }
-                            Button { model.requestRecommendations(force: true) } label: { Image(systemName: "arrow.clockwise") }
-                                .help("추천 질문 새로 고침").accessibilityLabel("추천 질문 새로 고침")
-                                .disabled(model.questionBusy || model.session.paragraphs.isEmpty)
-                        } else if model.assistantTab == "notes" {
-                            if !model.personalNotesFloating {
-                                PersonalNotesActions(model: model)
-                            }
-                            Button { Task { await model.detachPersonalNotes() } } label: {
-                                Image(systemName: "rectangle.portrait.and.arrow.right")
-                            }.disabled(model.movingPersonalNotes)
-                                .help(model.personalNotesFloating ? "메모 창 앞으로" : "메모를 별도 창으로 띄우기")
-                                .accessibilityLabel(model.personalNotesFloating ? "메모 창 앞으로" : "메모를 별도 창으로 띄우기")
-                        }
-                    }.buttonStyle(.borderless).padding(.horizontal, 12*uiScale).padding(.top, 12*uiScale).padding(.bottom, 8*uiScale)
-                    if model.assistantTab == "recommendations" { recommendations.frame(maxHeight: .infinity) }
-                    else if model.assistantTab == "notes" {
-                        if model.personalNotesFloating {
-                            VStack(spacing: 12*uiScale) {
-                                Image(systemName: "macwindow").font(.system(size: 24*uiScale)).foregroundStyle(teal)
-                                Text("메모를 별도 창에서 보고 있습니다.").font(.system(size: 12*uiScale)).foregroundStyle(.secondary)
-                                Button("메모 창 앞으로") { model.personalNotesWindow.show() }
-                                Button("앱 안에서 보기") { Task { await model.dockPersonalNotes() } }
-                            }.frame(maxWidth: .infinity, maxHeight: .infinity)
-                        } else { PersonalNotesSection(model: model).equatable() }
-                    }
-                    else { conversation }
-                }.frame(width: rightWidth, height: geometry.size.height).background(.white.opacity(0.6))
+                if let preview = model.previewEntry {
+                    previewPane(preview.session)
+                        .frame(width: available, height: geometry.size.height)
+                } else {
+                    livePanels(available: available, rightWidth: rightWidth, height: geometry.size.height)
+                }
             }
             }
         }
@@ -261,6 +185,111 @@ struct RecordingView: View {
             Text("‘\(entry.session.title)’의 전사·요약·녹음 파일을 이 앱의 휴지통으로 보냅니다. 녹음 중인 기록은 먼저 중지합니다.")
         }
     }
+    @ViewBuilder
+    func livePanels(available: CGFloat, rightWidth: CGFloat, height: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 0*uiScale) {
+            HStack {
+                TextField("강의 제목", text: $model.session.title).font(.system(size: 20*uiScale, weight: .semibold)).textFieldStyle(.plain).onSubmit { model.persist() }
+                Spacer()
+                Button { model.copyTranscript() } label: { Label(model.copied ? "복사됨" : "전사 전체 복사", systemImage: model.copied ? "checkmark" : "doc.on.doc") }
+                    .labelStyle(.iconOnly).help(model.copied ? "복사됨" : "전사 전체 복사").accessibilityLabel("전사 전체 복사")
+                    .disabled(!model.captureActive && model.session.paragraphs.isEmpty && model.partialText.isEmpty)
+            }.padding(.bottom, 4*uiScale)
+            HStack(spacing: 8*uiScale) {
+                Text(RecordDate.label(model.session.createdAt))
+                Text("·")
+                if model.captureActive {
+                    TimelineView(.periodic(from: .now, by: 1)) { _ in Text(timeLabel(model.elapsed)).monospacedDigit() }
+                } else { Text(timeLabel(model.elapsed)).monospacedDigit() }
+                Text("·"); Text("\(model.session.paragraphs.count)개 문단")
+                if model.session.closedAt != nil { Text("기록 완료").foregroundStyle(teal) }
+            }.font(.system(size: 11*uiScale)).foregroundStyle(.secondary).lineLimit(1).padding(.bottom, 8*uiScale)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8*uiScale) { recordViewPicker.fixedSize(); Spacer(minLength: 4); contentActions.fixedSize() }
+                VStack(alignment: .leading, spacing: 5*uiScale) { recordViewPicker; HStack { Spacer(); contentActions } }
+            }.padding(.bottom, 8*uiScale)
+            if !model.captureError.isEmpty {
+                HStack {
+                    Text(model.captureError).textSelection(.enabled)
+                    if model.captureError.contains("권한") { Button("설정 열기") { model.openPermissions(speech: model.captureError.contains("음성 인식")) } }
+                }.font(.system(size: 12*uiScale)).foregroundStyle(.orange).padding(.bottom, 12*uiScale)
+            }
+            ContentSearchBar(search: model.contentSearch)
+            content
+            if model.selectedTab != "transcript" && (model.captureActive || !model.partialText.isEmpty || (model.session.closedAt == nil && !model.session.paragraphs.isEmpty)) {
+                Divider().padding(.top, 6*uiScale)
+                LiveSpeechPreview(partials: model.partialDisplay, paragraphs: model.session.paragraphs, expanded: $liveTranscriptExpanded)
+                    .padding(.top, 5*uiScale)
+            }
+            if model.importingAudio {
+                AudioImportStatusView(progress: model.audioImportProgress, cancel: model.cancelAudioImport)
+            }
+            AudioPlaybackBar(playback: model.playback, alignment: model.playback.alignment, recording: model.captureActive)
+            captureBar
+        }.padding(12*uiScale).frame(width: max(340*uiScale, available-rightWidth-9*uiScale), height: height, alignment: .topLeading)
+        ColumnResizeDivider { delta in
+            let width = min(max(280*uiScale, assistantWidth(in: available)-delta), max(280*uiScale, available-349*uiScale))
+            assistantPanelRatio = Double(width / available)
+        }.frame(width: 9*uiScale, height: height)
+        VStack(spacing: 0*uiScale) {
+            HStack(spacing: 8*uiScale) {
+                SegmentedTabs(title: "Sonar 패널", tags: ["recommendations", "chat", "notes"], labels: ["추천 질문", "AI 대화", "내 메모"],
+                              selection: model.assistantTab) { model.assistantTab = $0 }
+                    .equatable().labelsHidden().controlSize(scaledControlSize)
+                if model.assistantTab == "recommendations" {
+                    if model.session.recommendationHistory.count > model.currentQuestions.count {
+                        Button { showPreviousQuestions.toggle() } label: { Image(systemName: showPreviousQuestions ? "clock.fill" : "clock") }
+                            .help(showPreviousQuestions ? "현재 추천만 보기" : "이전 추천도 보기")
+                            .accessibilityLabel(showPreviousQuestions ? "현재 추천만 보기" : "이전 추천도 보기")
+                    }
+                    Button { model.requestRecommendations(force: true) } label: { Image(systemName: "arrow.clockwise") }
+                        .help("추천 질문 새로 고침").accessibilityLabel("추천 질문 새로 고침")
+                        .disabled(model.questionBusy || model.session.paragraphs.isEmpty)
+                } else if model.assistantTab == "notes" {
+                    if !model.personalNotesFloating {
+                        PersonalNotesActions(model: model)
+                    }
+                    Button { Task { await model.detachPersonalNotes() } } label: {
+                        Image(systemName: "rectangle.portrait.and.arrow.right")
+                    }.disabled(model.movingPersonalNotes)
+                        .help(model.personalNotesFloating ? "메모 창 앞으로" : "메모를 별도 창으로 띄우기")
+                        .accessibilityLabel(model.personalNotesFloating ? "메모 창 앞으로" : "메모를 별도 창으로 띄우기")
+                }
+            }.buttonStyle(.borderless).padding(.horizontal, 12*uiScale).padding(.top, 12*uiScale).padding(.bottom, 8*uiScale)
+            if model.assistantTab == "recommendations" { recommendations.frame(maxHeight: .infinity) }
+            else if model.assistantTab == "notes" {
+                if model.personalNotesFloating {
+                    VStack(spacing: 12*uiScale) {
+                        Image(systemName: "macwindow").font(.system(size: 24*uiScale)).foregroundStyle(teal)
+                        Text("메모를 별도 창에서 보고 있습니다.").font(.system(size: 12*uiScale)).foregroundStyle(.secondary)
+                        Button("메모 창 앞으로") { model.personalNotesWindow.show() }
+                        Button("앱 안에서 보기") { Task { await model.dockPersonalNotes() } }
+                    }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else { PersonalNotesSection(model: model).equatable() }
+            }
+            else { conversation }
+        }.frame(width: rightWidth, height: height).background(.white.opacity(0.6))
+    }
+
+    func previewPane(_ session: LectureSession) -> some View {
+        let firstTab = !session.document.isEmpty ? "document" :
+            (!session.recordMarkdown.isEmpty ? "record" : "transcript")
+        return VStack(spacing: 0) {
+            LinkedRecordView(session: session, tab: firstTab, inline: true)
+                .id(session.id).frame(maxWidth: .infinity, maxHeight: .infinity)
+            Divider()
+            VStack(alignment: .leading, spacing: 0) {
+                HStack {
+                    Image(systemName: "waveform").foregroundStyle(.red)
+                    Text("녹음 중 · " + model.session.title).lineLimit(1)
+                    Spacer()
+                    Button("녹음으로 돌아가기") { model.returnToRecording() }
+                }.font(.system(size: 12*uiScale, weight: .semibold))
+                captureBar
+            }.padding(12*uiScale).background(.white.opacity(0.6))
+        }
+    }
+
     var header: some View {
         HStack(spacing: 12*uiScale) {
             Button { sidebarVisible.toggle() } label: { Image(systemName: "sidebar.left") }.help("기록 사이드바 표시 또는 숨기기")
@@ -269,11 +298,13 @@ struct RecordingView: View {
             Button { model.showAudioImporter = true } label: { Label("음성 가져오기", systemImage: "square.and.arrow.down") }
                 .disabled(model.captureActive || !model.canCreateSession).help("음성 파일을 새 기록으로 가져오기 · ⌘O")
             Spacer()
-            RecordLinkCopyButton(session: model.session, tab: model.selectedTab, feedback: model.copyFeedback)
-            if !model.mediaCleanupPaths.contains(model.run.path) && (model.playback.hasAudio || model.captureActive) {
-                Button { showRecordings = true } label: { Image(systemName: "waveform") }.help("녹음본").accessibilityLabel("녹음본")
+            if model.previewEntry == nil {
+                RecordLinkCopyButton(session: model.session, tab: model.selectedTab, feedback: model.copyFeedback)
+                if !model.mediaCleanupPaths.contains(model.run.path) && (model.playback.hasAudio || model.captureActive) {
+                    Button { showRecordings = true } label: { Image(systemName: "waveform") }.help("녹음본").accessibilityLabel("녹음본")
+                }
+                Button { model.revealRun() } label: { Image(systemName: "folder") }.help("기록 폴더").accessibilityLabel("기록 폴더")
             }
-            Button { model.revealRun() } label: { Image(systemName: "folder") }.help("기록 폴더").accessibilityLabel("기록 폴더")
             Toggle(isOn: $model.alwaysOnTop) {
                 Image(systemName: model.alwaysOnTop ? "pin.fill" : "pin")
                     .symbolRenderingMode(.monochrome)
@@ -352,25 +383,47 @@ struct RecordingView: View {
             .filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.joined(separator: "\n")
     }
     var filteredHistory: [HistoryEntry] {
-        model.history.filter { historySearch.isEmpty || $0.session.title.localizedCaseInsensitiveContains(historySearch) }
+        model.history.filter { entry in
+            if model.captureActive && entry.session.id == model.session.id { return false }
+            return historySearch.isEmpty || entry.session.title.localizedCaseInsensitiveContains(historySearch)
+        }
+    }
+    var pinnedRecording: some View {
+        Button { model.returnToRecording() } label: {
+            VStack(alignment: .leading, spacing: 6*uiScale) {
+                HStack(spacing: 5*uiScale) {
+                    Circle().fill(.red).frame(width: 7*uiScale, height: 7*uiScale)
+                    Text("녹음 중").fontWeight(.semibold)
+                    Spacer(minLength: 0)
+                    TimelineView(.periodic(from: .now, by: 1)) { _ in
+                        Text(timeLabel(model.elapsed)).monospacedDigit()
+                    }
+                }.font(.system(size: 11*uiScale)).foregroundStyle(teal)
+                Text(model.session.title).font(.system(size: 12*uiScale, weight: .semibold)).lineLimit(2)
+            }.padding(10*uiScale).frame(maxWidth: .infinity, alignment: .leading)
+                .background(teal.opacity(0.09), in: RoundedRectangle(cornerRadius: 9*uiScale))
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain).help("현재 녹음으로 돌아가기")
+        .contextMenu { Button("기록 링크 복사") { model.copyRecordLink(model.session) } }
     }
     var sidebar: some View {
         VStack(alignment: .leading, spacing: 10*uiScale) {
             HStack { Text("모든 기록").font(.system(size: 14*uiScale, weight: .semibold)); Spacer(); Text("\(model.history.count)").font(.system(size: 12*uiScale)).foregroundStyle(.secondary) }
+            if model.captureActive { pinnedRecording }
             TextField("기록 검색", text: $historySearch).textFieldStyle(.roundedBorder).font(.system(size: 12*uiScale))
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 5*uiScale) {
                     ForEach(filteredHistory) { entry in
-                        let selected = entry.session.id == model.session.id
+                        let selected = entry.session.id == (model.previewID ?? model.session.id)
                         HStack(alignment: .top, spacing: 0*uiScale) {
                         Button { Task { await model.selectHistory(entry) } } label: {
                             VStack(alignment: .leading, spacing: 6*uiScale) {
                                 HStack(alignment: .top, spacing: 6*uiScale) {
-                                    Image(systemName: selected && model.captureActive ? "waveform" : "doc.text").font(.system(size: 11*uiScale)).foregroundStyle(selected ? teal : .secondary).padding(.top, 3*uiScale)
+                                    Image(systemName: "doc.text").font(.system(size: 11*uiScale)).foregroundStyle(selected ? teal : .secondary).padding(.top, 3*uiScale)
                                     Text(entry.session.title).font(.system(size: 12*uiScale, weight: selected ? .semibold : .medium)).lineLimit(2).multilineTextAlignment(.leading)
                                 }
                                 Text(RecordDate.label(entry.session.createdAt)).font(.system(size: 10*uiScale)).foregroundStyle(.secondary)
-                                Text("\(timeLabel(entry.session.elapsed)) · \(entry.session.paragraphs.count)개 문단" + (selected && model.captureActive ? " · 기록 중" : "")).font(.system(size: 10*uiScale)).foregroundStyle(selected ? teal : .secondary)
+                                Text("\(timeLabel(entry.session.elapsed)) · \(entry.session.paragraphs.count)개 문단").font(.system(size: 10*uiScale)).foregroundStyle(selected ? teal : .secondary)
                             }.padding(11*uiScale).frame(maxWidth: .infinity, alignment: .leading)
                                 .background(selected ? teal.opacity(0.10) : Color.clear, in: RoundedRectangle(cornerRadius: 9*uiScale))
                                 // A plain button only hit-tests drawn pixels; make the whole row clickable.
@@ -562,7 +615,7 @@ struct RecordingView: View {
         VStack(alignment: .leading, spacing: 16*uiScale) {
             HStack { Text("강의 기록").font(.system(size: 22*uiScale, weight: .bold)); Spacer(); Button("닫기") { model.showHistory = false } }
             List(model.history) { entry in
-                Button { model.openHistory(entry) } label: {
+                Button { Task { await model.selectHistory(entry) } } label: {
                     VStack(alignment: .leading, spacing: 5*uiScale) {
                         Text(entry.session.title).font(.system(size: 13*uiScale, weight: .semibold))
                         Text("\(RecordDate.label(entry.session.createdAt)) · \(entry.session.paragraphs.count)개 문단 · \(timeLabel(entry.session.elapsed))")

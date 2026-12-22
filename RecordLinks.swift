@@ -134,9 +134,9 @@ struct CopyFeedbackToast: View {
         Task { await openLinkedRecord(link) }
     }
     func openLinkedRecord(_ link: RecordLink) async {
-        // Never use selectHistory's pause-and-switch path while recording.
         // A different linked record is shown in a separate read-only window.
         if link.id == session.id {
+            returnToRecording()
             if noteEditing { await finishNoteEdit() }
             if !captureActive { recordLinkBrowsing = true }
             selectedTab = link.resolvedTab(in: session)
@@ -205,16 +205,17 @@ struct CopyFeedbackToast: View {
     func windowWillClose(_ notification: Notification) { onClose() }
 }
 
-private struct LinkedRecordView: View {
+struct LinkedRecordView: View {
     let session: LectureSession
     @State var tab: String
+    var inline = false
     @StateObject private var copyFeedback = CopyFeedback()
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(session.title).font(.title3.bold())
-                    Text("녹음은 기존 창에서 계속됩니다 · 이 창은 읽기 전용입니다").font(.caption).foregroundStyle(.secondary)
+                    Text(inline ? "읽기 전용 · 원래 기록에서 녹음이 계속됩니다" : "녹음은 기존 창에서 계속됩니다 · 이 창은 읽기 전용입니다").font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
                 RecordLinkCopyButton(session: session, tab: tab, feedback: copyFeedback, showTitle: true)
@@ -227,7 +228,7 @@ private struct LinkedRecordView: View {
                 MarkdownPane(markdown: tab == "document" ? session.finalDocumentMarkdown : tab == "summary" ? session.cumulativeMarkdown : session.recordMarkdown,
                              documentID: session.id+"-linked-"+tab, notionHeadings: tab == "document")
             }
-        }.padding(16).frame(minWidth: 600, minHeight: 440).background(paper)
+        }.padding(16).frame(minWidth: inline ? 0 : 600, minHeight: inline ? 0 : 440).background(paper)
         .overlay(alignment: .bottom) { CopyFeedbackToast(feedback: copyFeedback) }
     }
 }
