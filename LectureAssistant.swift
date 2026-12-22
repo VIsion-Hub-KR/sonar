@@ -78,6 +78,14 @@ struct HistoryEntry: Identifiable {
     @Published var showSettings = false
     @Published var showHistory = false
     @Published var history: [HistoryEntry] = []
+    // The live session, its capture engine and its persistence target stay together.
+    // Navigation changes only the read-only view while recording.
+    @Published private(set) var previewID: String?
+    var previewEntry: HistoryEntry? {
+        guard captureActive, let previewID else { return nil }
+        return history.first { $0.session.id == previewID }
+    }
+    func returnToRecording() { previewID = nil }
     @Published var deletedHistory: [HistoryEntry] = []
     @Published var displays: [DisplayChoice] = []
     @Published var microphones: [MicrophoneChoice] = []
@@ -399,6 +407,7 @@ struct HistoryEntry: Identifiable {
     }
     func pauseCapture() async {
         guard captureActive else { return }
+        previewID = nil
         captureActive = false
         if let started = captureStartedAt { session.elapsed += ProcessInfo.processInfo.systemUptime-started }
         captureStartedAt = nil
@@ -547,9 +556,22 @@ struct HistoryEntry: Identifiable {
         UserDefaults.standard.set(run.path, forKey: "lastLectureRun")
     }
     func selectHistory(_ entry: HistoryEntry) async {
-        guard entry.session.id != session.id, canCreateSession else { return }
+        guard canCreateSession else { return }
+        showHistory = false
+        if entry.session.id == session.id { returnToRecording(); return }
+        if captureActive {
+            // Snapshot open editors before the preview replaces the live panels.
+            // A pause or session change during the await must never open a stale record.
+            let liveID = session.id
+            captureBusy = true
+            defer { captureBusy = false }
+            if noteEditing { await finishNoteEdit() }
+            if !personalNotesFloating { await finishPersonalNotes() }
+            guard captureActive, session.id == liveID else { return }
+            previewID = entry.session.id
+            return
+        }
         captureBusy = true
-        if captureActive { await pauseCapture() }
         if noteEditing { await finishNoteEdit() }
         await finishPersonalNotes()
         persist(); captureBusy = false; openHistory(entry)
@@ -595,6 +617,7 @@ struct HistoryEntry: Identifiable {
         do {
             try persistence.flush()
             try LectureStore.trash(entry.run, under: project.appendingPathComponent("200 Work/Runs"))
+            if previewID == entry.session.id { returnToRecording() }
             history.removeAll { $0.run == entry.run }
             loadDeletedHistory()
             if isCurrent {
