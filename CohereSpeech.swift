@@ -63,6 +63,12 @@ final class CohereEngine: @unchecked Sendable {
             switch type {
             case "ready": alive = true; let waiting = starting; starting = nil; waiting?.resume()
             case "error": fail(event["message"] as? String ?? "전사 모델 오류"); return
+            case "skipped": break  // a later preview or the final replaces it
+            case "failed":
+                // Only this utterance moves to Apple; the engine stays in use.
+                guard let id = event["id"] as? String, let stream = streams.removeValue(forKey: id) else { continue }
+                NSLog("Sonar: Cohere 2B could not finish one utterance; using Apple for it")
+                stream.switchToFallback()
             default:
                 guard let id = event["id"] as? String, let stream = streams[id] else { continue }
                 stream.receive(event["text"] as? String ?? "")

@@ -72,6 +72,11 @@ def main():
         samples = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768
         try:
             text = session.run(samples, language="ko").text.strip() if len(samples) else ""
+        except transcribe_cpp.OutputTruncated:
+            # The model repeated itself up to its token limit. That spoils this
+            # one text, not the model: skip a preview, hand a final to Apple.
+            emit({"type": "failed" if final else "skipped", "id": key})
+            continue
         except Exception as error:
             emit({"type": "error", "message": str(error)[:500]})
             return 1
