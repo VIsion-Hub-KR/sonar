@@ -3,8 +3,8 @@ title: "Sonar"
 summary: "Sonar로 강의와 회의를 녹음하고 이 Mac에서 전사하는 방법을 설명합니다."
 tags: [Sonar, macOS, 녹음, 전사]
 created: "2026.12.12.(토) 오후 4:02"
-updated: "2026.12.23.(수) 오후 7:18"
-version: "2.1.0-build119"
+updated: "2026.12.23.(수) 오후 7:27"
+version: "2.1.0-build120"
 ---
 
 <callout icon="/icons/list_gray.svg">
@@ -83,7 +83,7 @@ version: "2.1.0-build119"
 - Apple Silicon Mac, macOS 15 이상 (macOS 26에서는 SpeechAnalyzer 사용)
 - Xcode 명령줄 도구(`swiftc`, `clang`, `make`), [uv](https://docs.astral.sh/uv/)와 Python 3.12
 - Cohere 2B 전사(선택): 모델 파일 약 2.4GB. 메모리 16GB 이상을 권장합니다.
-- 요약·질문·대화: 구독 중인 [Codex CLI](https://developers.openai.com/codex/cli) 또는 [Claude Code](https://code.claude.com/docs/en/setup) 로그인. API 키를 쓰지 않습니다.
+- 요약·질문·대화: 구독 중인 [Codex CLI](https://developers.openai.com/codex/cli) 또는 [Claude Code](https://code.claude.com/docs/en/setup) 로그인. API 키를 쓰지 않습니다. 둘 다 최신 버전을 권장합니다(Codex 0.166.0, Claude Code 2.1.286 이상에서 확인).
 
 ## 빌드와 설치
 
@@ -96,6 +96,19 @@ python3 install_app.py     # /Applications/Sonar.app 설치
 - 처음 빌드할 때 로컬 서명 인증서를 만들어 키체인에 넣습니다(`local_signing.py`). 화면·마이크 권한을 빌드마다 다시 받지 않기 위해서입니다.
 - 메모 편집기를 고쳤다면 `200 Work/Editor`에서 다시 빌드합니다(`build_editor.py`).
 - 기록은 이 폴더의 `200 Work/Runs/`에 저장됩니다. 저장소에는 포함하지 않습니다.
+
+## AI 모델이 보이지 않을 때
+
+**설정 → capture**에서 서비스의 상태를 확인합니다.
+
+| 화면에 나온 상태 | 할 일 |
+|---|---|
+| CLI 설치가 필요합니다 | Codex CLI 또는 Claude Code를 설치하고 **다시 확인**을 누릅니다. 쓰지 않는 서비스는 그대로 둡니다. |
+| 업데이트가 필요합니다 | 설치한 방법으로 최신 버전으로 올리고 **다시 확인**을 누릅니다. |
+| OAuth 로그인이 필요합니다 | **OAuth 연결**을 눌러 구독 계정으로 로그인합니다. |
+
+- npm·Homebrew·nvm·fnm·Volta·Bun·pnpm·mise·asdf로 설치한 위치를 찾습니다. 다른 위치는 터미널의 `PATH`에서 찾습니다.
+- 빌드 119 이하에서는 Homebrew·`/usr/local/bin`·`~/.local/bin` 밖에 설치한 프로그램을 찾지 못했습니다. 새로 받아 다시 빌드합니다.
 
 ## Cohere 2B 모델 받기
 
@@ -142,6 +155,13 @@ echo "5541edf296d1c2eac72aa299d653ad750dc1161c8986e1a3df560c3f1507d9ca  $FILE.pa
 - 메모 편집기 의존성 라이선스 — `200 Work/Editor/dist/editor-LICENSES.txt`
 
 ## 작업로그
+
+<toggle>
+**v2.1.0 · 빌드 120 · 2026.12.23.(수) · 다른 Mac에서 AI 모델 인식**
+
+- npm·nvm 등으로 설치한 Codex와 Claude Code를 찾지 못하던 문제를 고쳤습니다.
+- 오래된 버전이면 업데이트가 필요하다고 알려 줍니다.
+</toggle>
 
 <toggle>
 **v2.1.0 · 빌드 119 · 2026.12.23.(수) · Cohere 2B 전사**
