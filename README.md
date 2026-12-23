@@ -3,8 +3,8 @@ title: "Sonar"
 summary: "Sonar로 강의와 회의를 녹음하고 이 Mac에서 전사하는 방법을 설명합니다."
 tags: [Sonar, macOS, 녹음, 전사]
 created: "2026.12.12.(토) 오후 4:02"
-updated: "2026.12.23.(수) 오후 7:27"
-version: "2.1.0-build120"
+updated: "2026.12.24.(목) 오전 8:39"
+version: "2.1.0-build121"
 ---
 
 <callout icon="/icons/list_gray.svg">
@@ -127,6 +127,7 @@ echo "5541edf296d1c2eac72aa299d653ad750dc1161c8986e1a3df560c3f1507d9ca  $FILE.pa
 
 - 처음 쓸 때는 Mac이 GPU용 코드를 만드느라 모델 준비에 10초 이상 걸릴 수 있습니다. 3초 안에 준비되지 않으면 Apple 전사로 먼저 시작하고, 준비된 뒤의 말부터 Cohere 2B로 전사합니다. 다음부터는 빨리 준비됩니다.
 - 녹음 중에 Cohere 2B가 멈추면 Apple 전사가 같은 음성부터 이어받습니다.
+- Cohere 2B가 한 발화를 끝맺지 못하면 그 발화만 Apple 전사로 처리합니다. 다음 발화는 다시 Cohere 2B로 전사합니다.
 - 음성 파일 가져오기와 용어 목록은 Apple 전사에만 적용됩니다.
 
 ## 배포용 .dmg 만들기 (관리자용)
@@ -155,6 +156,13 @@ echo "5541edf296d1c2eac72aa299d653ad750dc1161c8986e1a3df560c3f1507d9ca  $FILE.pa
 - 메모 편집기 의존성 라이선스 — `200 Work/Editor/dist/editor-LICENSES.txt`
 
 ## 작업로그
+
+<toggle>
+**v2.1.0 · 빌드 121 · 2026.12.24.(목) · 발화 하나의 오류로 Cohere 2B가 꺼지는 문제 수정**
+
+- Cohere 2B가 한 발화에서 같은 말을 되풀이하면 녹음이 끝날 때까지 Apple 전사로 바뀌던 문제를 고쳤습니다.
+- 이제 그 발화만 Apple 전사로 처리하고 Cohere 2B를 계속 씁니다.
+</toggle>
 
 <toggle>
 **v2.1.0 · 빌드 120 · 2026.12.23.(수) · 다른 Mac에서 AI 모델 인식**
