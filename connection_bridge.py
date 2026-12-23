@@ -97,7 +97,9 @@ def model_rows(provider, rows):
             for fragment, label in [("astra", "아스트라"), ("sol", "솔"), ("terra", "테라"), ("luna", "루나")]:
                 if fragment in key:
                     name += " · " + label; break
-        result.append({"id": key, "name": name, "description": row.get("description", "")})
+        # Effort levels the account reports for this model (Codex / Claude).
+        efforts = [item.get("reasoningEffort", "") for item in row.get("supportedReasoningEfforts", [])] or row.get("supportedEffortLevels", [])
+        result.append({"id": key, "name": name, "description": row.get("description", ""), "efforts": [value for value in efforts if value]})
     return result
 
 

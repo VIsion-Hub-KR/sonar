@@ -23,9 +23,48 @@ enum AIProvider {
 struct AIModelSelection: Codable, Equatable {
     var provider: String
     var model: String
+    // Empty effort keeps the bridge default (low for Codex/Claude).
+    var effort: String = ""
     static let terra = AIModelSelection(provider: "codex", model: "gpt-6.1-terra")
     static let sol = AIModelSelection(provider: "codex", model: "gpt-6.1-sol")
     static func defaultModel(for provider: String) -> String { provider == "codex" ? terra.model : "" }
+}
+
+extension AIModelSelection {
+    // Saved routes from before effort selection have no effort key.
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        provider = try values.decode(String.self, forKey: .provider)
+        model = try values.decode(String.self, forKey: .model)
+        effort = try values.decodeIfPresent(String.self, forKey: .effort) ?? ""
+    }
+}
+
+enum AIEffort {
+    static let fallback: [String: [String]] = ["codex": ["low", "medium", "high", "xhigh", "max"], "claude": ["low", "medium", "high", "xhigh", "max"]]
+    static func supported(_ provider: String) -> Bool { provider != "antigravity" }
+    static func title(_ value: String) -> String {
+        switch value {
+        case "": return "기본 · 낮음"
+        case "minimal": return "최소"
+        case "low": return "낮음"
+        case "medium": return "보통"
+        case "high": return "높음"
+        case "xhigh": return "매우 높음"
+        case "max": return "최대"
+        case "ultra": return "울트라"
+        default: return value
+        }
+    }
+    // Levels the account reports for the model; the account default model
+    // offers the levels shared by every listed model.
+    @MainActor static func options(_ connections: AIConnections, provider: String, model: String) -> [String] {
+        let models = connections.accounts[provider]?.models ?? []
+        if let found = models.first(where: { $0.id == model }), let efforts = found.efforts, !efforts.isEmpty { return efforts }
+        let lists = models.compactMap(\.efforts).filter { !$0.isEmpty }
+        guard let first = lists.first else { return fallback[provider] ?? [] }
+        return first.filter { level in lists.allSatisfy { $0.contains(level) } }
+    }
 }
 
 enum AIModelTask: String, CaseIterable, Identifiable {
@@ -63,6 +102,7 @@ struct AIModelChoice: Codable, Identifiable {
     let id: String
     let name: String
     let description: String
+    let efforts: [String]?
 }
 struct AIConnectionInfo: Codable {
     let provider: String
@@ -165,6 +205,26 @@ struct AIModelPicker: View {
     }
 }
 
+struct AIEffortPicker: View {
+    @ObservedObject var connections: AIConnections
+    let provider: String
+    let model: String
+    @Binding var selection: String
+    var accessibilityName = "Effort 선택"
+    var body: some View {
+        if AIEffort.supported(provider) {
+            let options = AIEffort.options(connections, provider: provider, model: model)
+            Picker("Effort", selection: $selection) {
+                Text(AIEffort.title("")).tag("")
+                ForEach(options, id: \.self) { Text(AIEffort.title($0)).tag($0) }
+                if !selection.isEmpty && !options.contains(selection) { Text(AIEffort.title(selection)).tag(selection) }
+            }.accessibilityLabel(accessibilityName)
+        } else {
+            Text("Antigravity는 모델 이름의 (Low)·(High)로 Effort를 고릅니다.").font(.system(size: 11)).foregroundStyle(.secondary)
+        }
+    }
+}
+
 // Compact selector for the chat composer. Both accounts use the same menu,
 // while the existing settings picker remains available for connection setup.
 struct AIChatModelMenu: View {
@@ -209,6 +269,7 @@ struct AIConnectionSettings: View {
     @ObservedObject var connections: AIConnections
     @Binding var provider: String
     @Binding var modelName: String
+    @Binding var effort: String
     @Binding var taskModels: AIModelRoutes
     @Binding var vocabulary: String
     @Binding var autoAnalysis: Bool
@@ -253,16 +314,17 @@ struct AIConnectionSettings: View {
             Text("기본 모델").font(.headline)
             Picker("사용할 서비스", selection: $provider) { ForEach(AIProvider.all, id: \.self) { Text(AIProvider.title($0)).tag($0) } }
             AIModelPicker(connections: connections, provider: provider, selection: $modelName)
+            AIEffortPicker(connections: connections, provider: provider, model: modelName, selection: $effort)
             DisclosureGroup("모델 ID 직접 입력") { TextField("모델 ID", text: $modelName).textFieldStyle(.roundedBorder) }.font(.system(size: 11))
             Text("작업별 모델").font(.headline)
             ForEach(AIModelTask.allCases) { task in
                 AITaskModelRow(connections: connections, task: task, routes: $taskModels,
-                               fallback: AIModelSelection(provider: provider, model: modelName))
+                               fallback: AIModelSelection(provider: provider, model: modelName, effort: effort))
             }
-            Text("제목에는 기본 모델을 사용합니다. 작업 중인 요청은 시작할 때의 모델로 마치고, 변경은 다음 요청부터 적용합니다.")
+            Text("Effort가 높을수록 답이 깊어지지만 느려지고 구독 사용량을 더 씁니다. 제목에는 기본 모델을 사용합니다. 작업 중인 요청은 시작할 때의 모델로 마치고, 변경은 다음 요청부터 적용합니다.")
                 .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Toggle("누적 요약과 추천 질문 자동 갱신", isOn: $autoAnalysis)
-            TextField("전사에 참고할 용어·이름 (쉼표로 구분)", text: $vocabulary).textFieldStyle(.roundedBorder)
+            TextField("전사에 참고할 용어·이름 (쉼표로 구분 · Apple 전사에만 적용)", text: $vocabulary).textFieldStyle(.roundedBorder)
             Text("질문·요약은 선택한 모델과 구독 사용량을 사용합니다. 음성은 이 Mac에서 전사합니다. 로그인 정보는 공식 CLI가 보관합니다.").font(.system(size: 11)).foregroundStyle(.secondary)
         }.task { connections.refreshAll() }
     }
@@ -280,15 +342,34 @@ struct AITaskModelRow: View {
             else { routes.overrides[task.rawValue] = fallback }
         })
     }
-    var provider: Binding<String> {
-        Binding(get: { selected.provider }, set: { key in
-            routes.overrides[task.rawValue] = AIModelSelection(provider: key, model: AIModelSelection.defaultModel(for: key))
+    var effort: Binding<String> {
+        Binding(get: { selected.effort }, set: { value in
+            var choice = selected; choice.effort = value; routes.overrides[task.rawValue] = choice
         })
     }
-    var model: Binding<String> {
-        Binding(get: { selected.model }, set: { value in
-            var choice = selected; choice.model = value; routes.overrides[task.rawValue] = choice
+    // One "Model" picker across services; tag is provider + newline + model ID.
+    var modelChoice: Binding<String> {
+        Binding(get: { selected.provider + "\n" + selected.model }, set: { value in
+            let parts = value.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+            guard parts.count == 2 else { return }
+            var choice = selected
+            if parts[0] != choice.provider { choice.effort = "" }
+            choice.provider = parts[0]; choice.model = parts[1]; routes.overrides[task.rawValue] = choice
         })
+    }
+    var modelPicker: some View {
+        Picker("Model", selection: modelChoice) {
+            ForEach(AIProvider.all, id: \.self) { key in
+                Section(AIProvider.title(key)) {
+                    Text(AIProvider.title(key) + " · 기본 모델").tag(key + "\n")
+                    ForEach(connections.accounts[key]?.models ?? []) { model in Text(model.name).tag(key + "\n" + model.id) }
+                    if selected.provider == key && !selected.model.isEmpty
+                        && !(connections.accounts[key]?.models.contains(where: { $0.id == selected.model }) ?? false) {
+                        Text(selected.model).tag(key + "\n" + selected.model)
+                    }
+                }
+            }
+        }.accessibilityLabel(task.title + " 모델 선택")
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -298,9 +379,12 @@ struct AITaskModelRow: View {
                 Toggle("기본 모델 사용", isOn: usesDefault).toggleStyle(.checkbox)
                     .accessibilityLabel(task.title + " 기본 모델 사용")
             }
-            AIChatModelMenu(connections: connections, provider: provider, selection: model,
-                            accessibilityName: task.title + " 모델 선택")
-                .disabled(usesDefault.wrappedValue)
+            HStack {
+                modelPicker.frame(maxWidth: 300)
+                AIEffortPicker(connections: connections, provider: selected.provider, model: selected.model, selection: effort,
+                               accessibilityName: task.title + " Effort 선택").frame(maxWidth: 230)
+                Spacer()
+            }.disabled(usesDefault.wrappedValue)
         }.padding(12).background(.white, in: RoundedRectangle(cornerRadius: 10))
     }
 }

@@ -21,8 +21,9 @@ def build_vad(root, destination, bundled_python=None):
     if not python.is_file() or python.is_relative_to(root):
         raise RuntimeError("클라우드 프로젝트 밖의 기본 Python 실행 파일이 필요합니다.")
     # Only the CPU gate is used. Do not ship Torch or the other ASR experiments.
-    sources = [site / name for name in ("numpy", "onnxruntime", "packaging")]
-    for name in ("numpy", "onnxruntime", "packaging", "silero_vad"):
+    # transcribe_cpp runs the optional local Cohere model (weights stay outside).
+    sources = [site / name for name in ("numpy", "onnxruntime", "packaging", "transcribe_cpp", "transcribe_cpp_native")]
+    for name in ("numpy", "onnxruntime", "packaging", "silero_vad", "transcribe_cpp", "transcribe_cpp_native"):
         sources.extend(site.glob(name + "-*.dist-info"))
     sources += [p for name in ("flatbuffers", "google/protobuf", "google/_upb") if (p := site / name).exists()]
     jobs = []
@@ -32,7 +33,7 @@ def build_vad(root, destination, bundled_python=None):
         for file in source.rglob("*"):
             if file.is_file() and not any(part in ("__pycache__", "tests", "test") for part in file.relative_to(source).parts):
                 jobs.append((file, destination / file.relative_to(site)))
-    jobs += [(root / name, destination / name) for name in ("live_vad.py", "speech_gate.py")]
+    jobs += [(root / name, destination / name) for name in ("live_vad.py", "live_asr.py", "speech_gate.py")]
     jobs.append((site / "silero_vad/data/silero_vad.onnx", destination / "silero_vad.onnx"))
     destination.mkdir(parents=True, exist_ok=True)
 
@@ -57,6 +58,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 def loading(stage):
     print(json.dumps({"type": "loading", "stage": stage}), flush=True)
+
+if sys.argv[1:2] == ["live_asr.py"]:
+    script = str(Path(__file__).with_name(sys.argv.pop(1)))
+    runpy.run_path(script, run_name="__main__")
+    sys.exit(0)
 
 try:
     loading("NumPy")

@@ -2,3 +2,5 @@ numpy==2.5.4
 onnxruntime==1.31.1
 packaging==26.3
 silero-vad==6.2.3
+transcribe-cpp==0.6.0
+transcribe-cpp-native==0.6.0

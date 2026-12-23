@@ -35,6 +35,9 @@ final class LiveSpeech: @unchecked Sendable {
     var words: [String] = []
     var ready = false
     var useAnalyzer = false
+    var appleReady = false
+    var cohere: CohereEngine?
+    let asrModel: URL
     var startContinuation: CheckedContinuation<Void, Error>?
     var didReceivePCM = false
     var mixerPrimed = false
@@ -49,12 +52,71 @@ final class LiveSpeech: @unchecked Sendable {
     var onCommit: ((Paragraph) -> Void)?
     var onError: ((String) -> Void)?
 
-    init(project: URL, runtime: URL? = nil) {
-        self.project = project
+    init(project: URL, runtime: URL? = nil, asrModel: URL = SpeechEngineChoice.model) {
+        self.project = project; self.asrModel = asrModel
         self.runtime = runtime ?? (Bundle.main.bundleIdentifier == "com.visionhub.locallecture"
             ? Bundle.main.resourceURL?.appendingPathComponent("LocalSpeech") : nil)
     }
-    @MainActor func authorize() async throws {
+    // The Apple engine is prepared even when Cohere is chosen: it takes over
+    // without losing audio if the local model cannot start or stops.
+    @MainActor func authorize(engine: String = SpeechEngineChoice.saved) async throws {
+        let wanted = engine == SpeechEngineChoice.cohere && FileManager.default.fileExists(atPath: asrModel.path)
+        appleReady = false
+        do { try await authorizeApple(); appleReady = true }
+        catch { if !wanted { throw error } }
+        guard wanted else { return }
+        let loading = Task { try await startCohere() }
+        guard appleReady else { return try await loading.value }
+        // Never hold up a recording for a slow model load. Apple starts, and
+        // the first utterance after the model is ready goes to Cohere.
+        await withTaskGroup(of: Void.self) { group in
+            let (finished, signal) = AsyncStream<Void>.makeStream()
+            Task { [weak self] in
+                do { try await loading.value }
+                catch where !(error is CancellationError) {
+                    self?.onError?("Cohere 2B를 준비하지 못해 Apple 전사로 진행합니다. (" + error.localizedDescription + ")")
+                } catch {}
+                signal.finish()
+            }
+            group.addTask { for await _ in finished {} }
+            group.addTask { try? await Task.sleep(for: .seconds(3)) }
+            await group.next(); group.cancelAll()
+        }
+    }
+    func startCohere() async throws {
+        let engine = CohereEngine(queue: queue)
+        engine.onFailure = { [weak self] message in
+            guard let self, self.cohere === engine else { return }
+            self.cohere = nil
+            guard !self.closing else { return }
+            self.onError?(self.appleReady ? "Cohere 2B가 멈춰 Apple 전사로 이어서 기록합니다. (" + message + ")"
+                : "Cohere 2B가 멈췄습니다. 녹음은 계속됩니다. 전사하려면 잠시 멈춘 뒤 다시 시작해 주세요. (" + message + ")")
+        }
+        let command = try pythonCommand(script: "live_asr.py")
+        // Owned before it is ready, so stopping a recording also stops loading.
+        queue.sync { self.cohere?.stop(); self.cohere = engine }
+        do { try await engine.start(executable: command.executable, arguments: command.arguments + [asrModel.path]) }
+        catch { queue.sync { if self.cohere === engine { self.cohere = nil } }; throw error }
+    }
+    func pythonCommand(script: String) throws -> (executable: URL, arguments: [String]) {
+        guard let runtime else {
+            // Command-line development only. Installed apps always use LocalSpeech.
+            return (project.appendingPathComponent(".venv/bin/python"), ["-u", project.appendingPathComponent(script).path])
+        }
+        let data = try Data(contentsOf: runtime.appendingPathComponent("runtime.json"))
+        guard let config = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let executable = config["python_executable"] as? String else { throw failure("음성 실행 설정이 올바르지 않습니다.") }
+        // Distributed apps store a path relative to the runtime folder. Isolated
+        // Python bypasses the project's online-only .venv.
+        return (executable.hasPrefix("/") ? URL(fileURLWithPath: executable) : runtime.appendingPathComponent(executable).standardizedFileURL,
+                ["-I", "-S", "-u", runtime.appendingPathComponent("bootstrap.py").path, script])
+    }
+    func appleStream(text: @escaping @Sendable (String) -> Void, completed: @escaping @Sendable (Error?) -> Void) -> SpeechStream? {
+        guard appleReady else { return nil }
+        if #available(macOS 26.0, *), useAnalyzer { return AnalyzerStream(words: words, text: text, completed: completed) }
+        return DictationStream(words: words, text: text, completed: completed)
+    }
+    @MainActor private func authorizeApple() async throws {
         if #available(macOS 26.0, *) {
             useAnalyzer = try await AnalyzerStream.prepare()
             if useAnalyzer { return }
@@ -87,20 +149,8 @@ final class LiveSpeech: @unchecked Sendable {
             self.startContinuation = continuation
             let process = Process(), input = Pipe(), output = Pipe(), errors = Pipe()
             do {
-                if let runtime = self.runtime {
-                    let data = try Data(contentsOf: runtime.appendingPathComponent("runtime.json"))
-                    guard let config = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                          let executable = config["python_executable"] as? String else { throw self.failure("말소리 감지 실행 설정이 올바르지 않습니다.") }
-                    // Distributed apps store a path relative to the runtime folder.
-                    process.executableURL = executable.hasPrefix("/") ? URL(fileURLWithPath: executable)
-                        : runtime.appendingPathComponent(executable).standardizedFileURL
-                    // Isolated Python bypasses the project's online-only .venv.
-                    process.arguments = ["-I", "-S", "-u", runtime.appendingPathComponent("bootstrap.py").path]
-                } else {
-                    // Command-line development only. Installed apps always use LocalSpeech.
-                    process.executableURL = self.project.appendingPathComponent(".venv/bin/python")
-                    process.arguments = ["-u", self.project.appendingPathComponent("live_vad.py").path]
-                }
+                let command = try self.pythonCommand(script: "live_vad.py")
+                process.executableURL = command.executable; process.arguments = command.arguments
                 process.standardInput = input; process.standardOutput = output; process.standardError = errors
                 self.process = process; self.input = input.fileHandleForWriting; self.reader = output.fileHandleForReading
                 self.errorReader = errors.fileHandleForReading
@@ -224,8 +274,11 @@ final class LiveSpeech: @unchecked Sendable {
                 if item.ended { self.commit(id, final: item.finalized) }
             } }
             let stream: SpeechStream?
-            if #available(macOS 26.0, *), useAnalyzer { stream = AnalyzerStream(words: words, text: update, completed: completed) }
-            else { stream = DictationStream(words: words, text: update, completed: completed) }
+            if let cohere, cohere.alive {
+                stream = CohereStream(engine: cohere, text: update, completed: completed) { [weak self] text in
+                    self?.appleStream(text: text, completed: completed)
+                }
+            } else { stream = appleStream(text: update, completed: completed) }
             if let stream { requests[id] = Recognition(stream: stream, start: event["start"] as? Double ?? 0) }
         }
         if let pcm = event["pcm"] as? String, let data = Data(base64Encoded: pcm), let item = requests[id] {
@@ -236,7 +289,7 @@ final class LiveSpeech: @unchecked Sendable {
             item.end = event["end"] as? Double ?? item.start
             item.ended = true; requests[id] = item; item.stream.finish()
             if item.finalized { commit(id, final: true) }
-            queue.asyncAfter(deadline: .now()+2.5) { [weak self] in
+            queue.asyncAfter(deadline: .now()+(item.stream is CohereStream ? CohereEngine.commitSeconds : 2.5)) { [weak self] in
                 guard let self, token == self.generation else { return }
                 self.commit(id, final: false)
             }
@@ -271,7 +324,8 @@ final class LiveSpeech: @unchecked Sendable {
             try? self.input?.close(); self.input = nil
             self.settle()
             let token = self.generation
-            self.queue.asyncAfter(deadline: .now()+3.5) {
+            let wait = self.requests.values.contains { $0.stream is CohereStream } || self.cohere != nil ? CohereEngine.commitSeconds+1 : 3.5
+            self.queue.asyncAfter(deadline: .now()+wait) {
                 guard token == self.generation, self.closing, self.finishContinuation != nil else { return }
                 for id in Array(self.requests.keys) { self.commit(id, final: false) }
                 self.vadEnded = true; self.settle()
@@ -285,6 +339,7 @@ final class LiveSpeech: @unchecked Sendable {
         try? reader?.close(); reader = nil; try? errorReader?.close(); errorReader = nil
         if let process, process.isRunning { WorkerLifecycle.stop(process) }
         process = nil; ready = false
+        cohere?.stop(); cohere = nil
         let continuation = finishContinuation; finishContinuation = nil; continuation?.resume(returning: committed)
     }
     func cancel() {
@@ -301,6 +356,7 @@ final class LiveSpeech: @unchecked Sendable {
         mixer?.cancel(); mixer = nil; reader?.readabilityHandler = nil; errorReader?.readabilityHandler = nil
         try? input?.close(); input = nil
         for item in requests.values { item.stream.cancel() }; requests = [:]
+        cohere?.stop(); cohere = nil
         if let process, process.isRunning { WorkerLifecycle.stop(process) }
         process = nil; vadEnded = true; buffers = [:]; outputBytes = Data(); settle()
     }

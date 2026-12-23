@@ -10,6 +10,7 @@ struct AudioSyncContext {
     let tab: String
     let provider: String
     let model: String
+    let effort: String
 }
 
 enum AudioAlignmentMethod {
@@ -132,7 +133,7 @@ enum AudioAlignmentMethod {
         출력은 JSON만: {"links":[{"block":실제 document_blocks id,"paragraphs":[실제 transcript id]}]}
         모든 연결 가능한 블록을 포함하되 근거 없는 블록은 생략한다. 각 block은 한번만 넣고 숫자 id를 지어내지 마라.
         """
-        jobs[key] = ai?.request(provider: context.provider, model: context.model,
+        jobs[key] = ai?.request(provider: context.provider, model: context.model, effort: context.effort,
             prompt: instruction+"\n"+String(decoding: payload, as: UTF8.self), timeout: 300) { [weak self] result in
             guard let self else { return }; self.jobs.removeValue(forKey: key)
             do {

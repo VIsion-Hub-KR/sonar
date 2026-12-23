@@ -17,7 +17,7 @@ import Foundation
             try prompt.write(to: target.appendingPathComponent("final-document-prompt.txt"), atomically: true, encoding: .utf8)
             let selectedModel = modelSelection(for: .document)
             requestFinalDocument(snapshot: snapshot, target: target, token: token, prompt: prompt,
-                                 provider: selectedModel.provider, model: selectedModel.model, attempt: 0)
+                                 provider: selectedModel.provider, model: selectedModel.model, effort: selectedModel.effort, attempt: 0)
         } catch {
             documentTokens.removeValue(forKey: path); documentBusy = false
             try? setDocumentGeneration("failed", error: error.localizedDescription, target: target, sessionID: snapshot.id)
@@ -26,9 +26,9 @@ import Foundation
     }
 
     func requestFinalDocument(snapshot: LectureSession, target: URL, token: UUID, prompt: String,
-                              provider: String, model: String, attempt: Int) {
+                              provider: String, model: String, effort: String = "", attempt: Int) {
         let path = target.path
-        let job = documentAI.request(provider: provider, model: model, prompt: prompt, timeout: FinalDocumentMethod.timeout, automatic: false) { [weak self] result in
+        let job = documentAI.request(provider: provider, model: model, effort: effort, prompt: prompt, timeout: FinalDocumentMethod.timeout, automatic: false) { [weak self] result in
             guard let self, self.documentTokens[path] == token else { return }
             do {
                 let response = try result.get()
@@ -39,7 +39,7 @@ import Foundation
                     if attempt == 0 {
                         self.requestFinalDocument(snapshot: snapshot, target: target, token: token,
                             prompt: prompt + "\n직전 응답의 형식 오류: " + error.localizedDescription + "\n위의 출력 규칙을 지켜 완성된 Markdown을 다시 작성하라.",
-                            provider: provider, model: model, attempt: 1)
+                            provider: provider, model: model, effort: effort, attempt: 1)
                         return
                     }
                     throw error
