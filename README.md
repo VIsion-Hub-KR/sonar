@@ -99,7 +99,7 @@ python3 install_app.py     # /Applications/Sonar.app 설치
 
 ## AI 모델이 보이지 않을 때
 
-**설정 → capture**에서 서비스의 상태를 확인합니다.
+**설정 → AI 연결·모델**에서 서비스의 상태를 확인합니다.
 
 | 화면에 나온 상태 | 할 일 |
 |---|---|
@@ -123,7 +123,7 @@ curl -L --fail -C - -o "$FILE.part" "https://huggingface.co/handy-computer/coher
 echo "5541edf296d1c2eac72aa299d653ad750dc1161c8986e1a3df560c3f1507d9ca  $FILE.part" | shasum -a 256 -c && mv "$FILE.part" "$FILE" && echo OK
 ```
 
-2. Sonar의 **설정 → 전사 → 전사 엔진**에서 **Cohere 2B**를 고르고 **적용**을 누릅니다. 기본값이 Cohere 2B이므로 바꾼 적이 없으면 그대로 둡니다.
+2. Sonar의 **설정 → 화면·소리 → 전사 엔진**에서 **Cohere 2B**를 고르고 **적용**을 누릅니다. 기본값이 Cohere 2B이므로 바꾼 적이 없으면 그대로 둡니다.
 
 - 처음 쓸 때는 Mac이 GPU용 코드를 만드느라 모델 준비에 10초 이상 걸릴 수 있습니다. 3초 안에 준비되지 않으면 Apple 전사로 먼저 시작하고, 준비된 뒤의 말부터 Cohere 2B로 전사합니다. 다음부터는 빨리 준비됩니다.
 - 녹음 중에 Cohere 2B가 멈추면 Apple 전사가 같은 음성부터 이어받습니다.
