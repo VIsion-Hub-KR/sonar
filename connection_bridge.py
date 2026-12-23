@@ -11,7 +11,7 @@ import sys
 import tempfile
 import time
 from urllib.parse import urlparse
-from ai_bridge import CLI, commands, environment, executable
+from ai_bridge import CLI, commands, environment, executable, outdated
 
 
 def emit(kind, **values):
@@ -27,15 +27,23 @@ def official_url(value):
 
 class JSONProcess:
     def __init__(self, args, cwd):
-        self.proc = subprocess.Popen(args, cwd=cwd, env=environment(), stdin=subprocess.PIPE,
-                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        self.errors = tempfile.TemporaryFile()
+        self.proc = subprocess.Popen(args, cwd=cwd, env=environment(args[0]), stdin=subprocess.PIPE,
+                                     stdout=subprocess.PIPE, stderr=self.errors)
         self.selector = selectors.DefaultSelector()
         self.selector.register(self.proc.stdout, selectors.EVENT_READ)
         self.pending = b""
 
     def send(self, value):
-        self.proc.stdin.write(json.dumps(value).encode()+b"\n")
-        self.proc.stdin.flush()
+        try:
+            self.proc.stdin.write(json.dumps(value).encode()+b"\n")
+            self.proc.stdin.flush()
+        except BrokenPipeError:
+            pass  # receive() reports why the CLI exited
+
+    def error_text(self):
+        self.errors.seek(0)
+        return self.errors.read()[-4000:].decode(errors="replace")
 
     def receive(self, timeout=25):
         deadline = time.monotonic()+timeout
@@ -61,6 +69,7 @@ class JSONProcess:
                 self.proc.wait(timeout=3)
             except subprocess.TimeoutExpired:
                 self.proc.kill(); self.proc.wait()
+        self.errors.close()
 
 
 class CodexAccount(JSONProcess):
@@ -129,19 +138,21 @@ def status(provider):
             finally:
                 client.close()
         elif provider == "antigravity":
-            auth = subprocess.run([executable(provider), "login", "--status"], env=environment(), cwd=folder,
+            program = executable(provider)
+            auth = subprocess.run([program, "login", "--status"], env=environment(program), cwd=folder,
                                   capture_output=True, text=True, timeout=20)
             value["connected"] = auth.returncode == 0
             if value["connected"]:
                 value["status"] = "Google 계정 연결됨" + (" · Google OAuth" if "Google OAuth" in auth.stdout else "")
             # `agy models` lists the account's picker without a model request.
-            listed = subprocess.run([executable(provider), "models"], env=environment(), cwd=folder,
+            listed = subprocess.run([program, "models"], env=environment(program), cwd=folder,
                                     capture_output=True, text=True, timeout=30)
             rows = [line.split("\t", 1) for line in listed.stdout.splitlines() if "\t" in line]
             value["models"] = [{"id": key.strip(), "name": name.strip(), "description": ""} for key, name in rows if key.strip()]
             value["catalogSource"] = "Antigravity에서 조회한 모델"
         else:
-            auth = subprocess.run([executable(provider), "auth", "status"], env=environment(), cwd=folder, capture_output=True, text=True, timeout=15)
+            program = executable(provider)
+            auth = subprocess.run([program, "auth", "status"], env=environment(program), cwd=folder, capture_output=True, text=True, timeout=15)
             try:
                 account = json.loads(auth.stdout)
             except json.JSONDecodeError:
@@ -163,6 +174,11 @@ def status(provider):
                         value["models"] = model_rows(provider, response.get("response", {}).get("models", []))
                         value["catalogSource"] = "Claude Code에서 조회한 모델"
                         break
+            except RuntimeError:
+                message = outdated(provider, client.error_text())
+                if not message:
+                    raise
+                value.update(connected=False, status="업데이트가 필요합니다", catalogSource=message)
             finally:
                 client.close()
     return value
@@ -192,7 +208,8 @@ def login(provider):
         else:
             master, slave = pty.openpty()
             login_args = ["login"] if provider == "antigravity" else ["auth", "login", "--claudeai"]
-            proc = subprocess.Popen([executable(provider)] + login_args, cwd=folder, env=environment(), stdin=slave, stdout=slave, stderr=slave)
+            program = executable(provider)
+            proc = subprocess.Popen([program] + login_args, cwd=folder, env=environment(program), stdin=slave, stdout=slave, stderr=slave)
             os.close(slave)
             selector = selectors.DefaultSelector(); selector.register(master, selectors.EVENT_READ)
             selector.register(sys.stdin, selectors.EVENT_READ)

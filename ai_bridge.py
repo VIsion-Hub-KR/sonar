@@ -5,10 +5,14 @@ tools, MCP servers or workspace instructions are exposed to lecture material.
 """
 import argparse
 import base64
+from functools import lru_cache
 import json
 import os
 from pathlib import Path
+import pwd
+import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -27,14 +31,68 @@ SYSTEM = """너는 한국어 강의 기록 도우미이자 자유롭게 대화�
 간결하고 자연스러운 한국어로 답한다."""
 
 
-def environment():
+def newest_first(paths):
+    return sorted(paths, key=lambda path: [int(n) for n in re.findall(r"\d+", str(path))], reverse=True)
+
+
+@lru_cache(maxsize=None)
+def tool_path():
+    """Folders where Codex, Claude Code and Antigravity installers put their command.
+
+    An app opened from Finder does not get the terminal's PATH, so the common
+    npm, Node version manager and desktop app locations are listed here.
+    """
+    home = Path.home()
+    folders = [home/".local/bin", "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", *os.environ.get("PATH", "").split(os.pathsep),
+               home/".claude/local", home/".npm-global/bin", home/".volta/bin", home/".bun/bin", home/"Library/pnpm", home/"Library/pnpm/bin",
+               home/".local/share/mise/shims", home/".asdf/shims", "/opt/local/bin"]
+    for pattern in (".nvm/versions/node/*/bin", ".local/share/fnm/node-versions/*/installation/bin",
+                    "Library/Application Support/fnm/node-versions/*/installation/bin"):
+        folders += newest_first(home.glob(pattern))
+    folders += [root/"ChatGPT.app/Contents/Resources/codex-cli/bin" for root in (Path("/Applications"), home/"Applications")]
+    return os.pathsep.join(dict.fromkeys(str(folder) for folder in folders if str(folder)))
+
+
+@lru_cache(maxsize=None)
+def shell_path():
+    """PATH of the user's login shell. Slower, so only for unusual locations."""
+    shell = os.environ.get("SHELL") or pwd.getpwuid(os.getuid()).pw_shell or "/bin/zsh"
+    try:
+        proc = subprocess.Popen([shell, "-ilc", "/usr/bin/env"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError:
+        return ""
+    try:
+        output = proc.communicate(timeout=8)[0].decode(errors="replace")
+    except subprocess.TimeoutExpired:
+        os.killpg(proc.pid, signal.SIGKILL)
+        proc.communicate()
+        return ""
+    return next((line[5:] for line in reversed(output.splitlines()) if line.startswith("PATH=")), "")
+
+
+def needs_node(program, path):
+    # npm installs may be a Node script; Node can live outside the known folders.
+    try:
+        with open(program, "rb") as file:
+            first = file.readline(200)
+    except OSError:
+        return False
+    return first.startswith(b"#!") and b"node" in first and not shutil.which("node", path=path)
+
+
+def environment(program=""):
     env = dict(os.environ)
     for key in list(env):
         # Subscription logins only: drop API-key and cloud-billing routes.
         if key.startswith(("ANTHROPIC_", "CLAUDE_CODE_OAUTH", "OPENAI_API_", "CODEX_API_", "GEMINI_API_", "GOOGLE_API_", "GOOGLE_GENAI_")) or key in {
                 "CLAUDECODE", "CODEX_THREAD_ID", "CODEX_SESSION_ID", "GOOGLE_APPLICATION_CREDENTIALS", "GOOGLE_CLOUD_PROJECT"}:
             env.pop(key, None)
-    env["PATH"] = os.pathsep.join([str(Path.home()/".local/bin"), "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", env.get("PATH", "")])
+    # The command's own folder comes first: it holds the matching Node.
+    path = os.pathsep.join(([str(Path(program).parent)] if program else []) + [tool_path()])
+    if program and needs_node(program, path):
+        path += os.pathsep + shell_path()
+    env["PATH"] = path
     env["NO_COLOR"] = "1"
     return env
 
@@ -50,10 +108,23 @@ ANTIGRAVITY_SETTINGS = json.dumps({"permissions": {"deny": [
 
 def executable(provider):
     name, title = CLI.get(provider, CLI["codex"])
-    value = shutil.which(name, path=environment()["PATH"])
+    value = shutil.which(name, path=tool_path()) or shutil.which(name, path=shell_path())
     if not value:
         raise RuntimeError(title + " CLI가 설치되어 있지 않습니다.")
     return value
+
+
+def outdated(provider, detail):
+    """Message for a CLI too old to know the options Sonar uses, or ""."""
+    if not re.search(r"unknown option|unexpected argument|unrecognized (option|argument)|flags? provided but not defined", detail, re.I):
+        return ""
+    program = executable(provider)
+    try:
+        version = subprocess.run([program, "--version"], env=environment(program), capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        version = ""
+    found = re.search(r"\d+(\.\d+)+", version)
+    return CLI[provider][1] + (" " + found.group() if found else "") + " 버전이 오래됐습니다. 최신 버전으로 업데이트해 주세요."
 
 
 def commands(provider, cwd, model="", images=(), effort=""):
@@ -179,7 +250,8 @@ def ask(provider, prompt, model="", progress=None, images=(), effort=""):
         root = Path(folder)
         error_path = root / "stderr.txt"
         with error_path.open("w+") as errors:
-            proc = subprocess.Popen(commands(provider, root, model, attachments, effort), cwd=root, env=environment(), stdin=subprocess.PIPE,
+            args = commands(provider, root, model, attachments, effort)
+            proc = subprocess.Popen(args, cwd=root, env=environment(args[0]), stdin=subprocess.PIPE,
                                     stdout=subprocess.PIPE, stderr=errors, text=True, bufsize=1)
             proc.stdin.write(input_message(provider, prompt, attachments, root))
             proc.stdin.close()
@@ -199,7 +271,7 @@ def ask(provider, prompt, model="", progress=None, images=(), effort=""):
                 if code or not text.strip():
                     errors.seek(0)
                     detail = errors.read()[-1500:]
-                    raise RuntimeError(detail or "AI 응답이 비어 있습니다. CLI 로그인과 구독 사용량을 확인해 주세요.")
+                    raise RuntimeError(outdated(provider, detail) or detail or "AI 응답이 비어 있습니다. CLI 로그인과 구독 사용량을 확인해 주세요.")
             finally:
                 if proc.poll() is None:
                     proc.terminate()
