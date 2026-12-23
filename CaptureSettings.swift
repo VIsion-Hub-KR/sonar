@@ -8,6 +8,7 @@ struct CaptureSettingsView: View {
     @State private var echoCancellation = true
     @State private var openOnMain = true
     @State private var lowLoad = true
+    @State private var speechEngine = SpeechEngineChoice.cohere
     @State private var provider = "codex"
     @State private var vocabulary = ""
     @State private var autoAnalysis = true
@@ -16,7 +17,9 @@ struct CaptureSettingsView: View {
     @State private var learningGoal = ""
     @State private var settingsTab = "capture"
     @State private var draftModels: [String: String] = [:]
+    @State private var draftEfforts: [String: String] = [:]
     @State private var taskModels = AIModelRoutes()
+    var effortBinding: Binding<String> { Binding(get: { draftEfforts[provider] ?? "" }, set: { draftEfforts[provider] = $0 }) }
     var modelBinding: Binding<String> { Binding(get: { draftModels[provider] ?? AIModelSelection.defaultModel(for: provider) }, set: { draftModels[provider] = $0 }) }
 
     var body: some View {
@@ -67,8 +70,20 @@ struct CaptureSettingsView: View {
                     .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Text("\(model.microphoneName)").font(.system(size: 11)).foregroundStyle(.secondary)
             }
+            Divider()
+            VStack(alignment: .leading, spacing: 12) {
+                Label("전사", systemImage: "text.quote").font(.headline)
+                Picker("전사 엔진", selection: $speechEngine) {
+                    Text("Cohere 2B").tag(SpeechEngineChoice.cohere)
+                    Text("Apple 기본 전사").tag(SpeechEngineChoice.apple)
+                }
+                Text(SpeechEngineChoice.modelInstalled
+                     ? "두 엔진 모두 이 Mac에서 전사합니다. Cohere 2B가 멈추면 Apple 전사로 이어집니다. 음성 파일 가져오기는 Apple 전사를 사용합니다."
+                     : "이 Mac에 Cohere 2B 모델 파일이 없습니다. 지금은 Apple 전사를 사용합니다.")
+                    .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
                 } else if settingsTab == "ai" {
-                    AIConnectionSettings(connections: model.connections, provider: $provider, modelName: modelBinding, taskModels: $taskModels, vocabulary: $vocabulary, autoAnalysis: $autoAnalysis)
+                    AIConnectionSettings(connections: model.connections, provider: $provider, modelName: modelBinding, effort: effortBinding, taskModels: $taskModels, vocabulary: $vocabulary, autoAnalysis: $autoAnalysis)
                 } else {
                     VStack(alignment: .leading, spacing: 12) {
                         Label("내 일과 관심", systemImage: "person.crop.circle").font(.headline)
@@ -102,20 +117,21 @@ struct CaptureSettingsView: View {
                 Text(model.settingsError).font(.system(size: 12)).foregroundStyle(.orange)
             }
             HStack {
-                Text(model.captureActive ? "화면·소리를 바꿀 때만 입력을 다시 연결합니다." : "적용 후 시작을 누르면 수집합니다.")
+                Text(model.captureActive ? "화면·소리·전사 엔진을 바꿀 때만 입력을 다시 연결합니다." : "적용 후 시작을 누르면 수집합니다.")
                     .font(.system(size: 12)).foregroundStyle(.secondary)
                 Spacer()
                 Button("취소") { model.settingsError = ""; model.showSettings = false }.keyboardShortcut(.cancelAction)
                 Button(model.captureBusy ? "적용 중…" : "적용") {
                     let modelName = draftModels[provider] ?? AIModelSelection.defaultModel(for: provider)
                     for (key, value) in draftModels { UserDefaults.standard.set(value, forKey: "assistantModel."+key) }
-                    model.provider = provider; model.modelName = modelName; model.vocabulary = vocabulary; model.autoAnalysis = autoAnalysis
+                    for (key, value) in draftEfforts { UserDefaults.standard.set(value, forKey: "assistantEffort."+key) }
+                    model.provider = provider; model.modelName = modelName; model.effortName = draftEfforts[provider] ?? ""; model.vocabulary = vocabulary; model.autoAnalysis = autoAnalysis
                     model.taskModels = taskModels
                     model.screenSummaries = screenSummaries
                     let contextChanged = model.questionContext != questionContext || (model.session.learningGoal ?? "") != learningGoal
                     model.questionContext = questionContext; model.session.learningGoal = learningGoal
                     Task {
-                        await model.applySettings(display: display, microphone: microphone, system: system, openOnMain: openOnMain, lowLoad: true, echoCancellation: echoCancellation)
+                        await model.applySettings(display: display, microphone: microphone, system: system, openOnMain: openOnMain, lowLoad: true, echoCancellation: echoCancellation, speechEngine: speechEngine)
                         if contextChanged { model.cancelRecommendations(); model.requestRecommendations(force: true) }
                     }
                 }.keyboardShortcut(.defaultAction).disabled(model.captureBusy || model.displays.isEmpty)
@@ -124,7 +140,7 @@ struct CaptureSettingsView: View {
         .padding(26).frame(width: 740).disabled(model.captureBusy || model.inputToggleBusy || model.microphoneToggleBusy)
         .onAppear {
             display = model.selectedDisplay; microphone = model.selectedMicrophone; system = model.systemAudio
-            echoCancellation = model.echoCancellation
+            echoCancellation = model.echoCancellation; speechEngine = model.speechEngine
             openOnMain = model.openOnMainDisplay
             lowLoad = model.lowLoad
             provider = model.provider; vocabulary = model.vocabulary; autoAnalysis = model.autoAnalysis
@@ -132,6 +148,8 @@ struct CaptureSettingsView: View {
             questionContext = model.questionContext; learningGoal = model.session.learningGoal ?? ""
             draftModels = ["codex": UserDefaults.standard.string(forKey: "assistantModel.codex") ?? "", "claude": UserDefaults.standard.string(forKey: "assistantModel.claude") ?? ""]
             draftModels[provider] = model.modelName
+            draftEfforts = Dictionary(uniqueKeysWithValues: AIProvider.all.map { ($0, UserDefaults.standard.string(forKey: "assistantEffort."+$0) ?? "") })
+            draftEfforts[provider] = model.effortName
             taskModels = model.taskModels
             model.settingsError = ""
         }

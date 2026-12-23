@@ -173,7 +173,7 @@ final class QuestionFeedbackDisk {
             self.saveNow(); self.advance()
         }
         if let runner = analysisRunner { job = runner(prompt,selection,completion) }
-        else { job = ai.request(provider:selection.provider,model:selection.model,prompt:prompt,automatic:true,completed:completion) }
+        else { job = ai.request(provider:selection.provider,model:selection.model,effort:selection.effort,prompt:prompt,automatic:true,completed:completion) }
     }
     private func advance() {
         guard !pending.isEmpty else { return }; let next = pending.removeFirst(); analyze(next.0,selection:next.1)

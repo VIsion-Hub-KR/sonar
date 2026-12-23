@@ -56,12 +56,14 @@ def executable(provider):
     return value
 
 
-def commands(provider, cwd, model="", images=()):
+def commands(provider, cwd, model="", images=(), effort=""):
+    # Empty effort keeps the previous fixed default (low) for Codex/Claude.
+    effort = effort.strip() or "low"
     if provider == "claude":
         args = [executable(provider), "-p", "--safe-mode", "--restricted", "--tools", "", "--strict-mcp-config",
                 "--mcp-config", '{"mcpServers":{}}', "--setting-sources", "", "--permission-mode", "dontAsk",
                 "--permission-prompts", "none", "--output-format", "stream-json", "--include-partial-messages",
-                "--verbose", "--no-session-persistence", "--effort", "low", "--system-prompt", SYSTEM]
+                "--verbose", "--no-session-persistence", "--effort", effort, "--system-prompt", SYSTEM]
         if images:
             args += ["--input-format", "stream-json"]
     elif provider == "codex":
@@ -69,7 +71,7 @@ def commands(provider, cwd, model="", images=()):
                 "--skip-git-repo-check", "--sandbox", "read-only", "--json", "--color", "never", "-C", str(cwd),
                 "-c", "features.shell_tool=false", "-c", "features.multi_agent=false",
                 "-c", "project_doc_max_bytes=0", "-c", "web_search=\"disabled\"",
-                "-c", "model_reasoning_effort=\"low\"", "-c", "mcp_servers={}",
+                "-c", "model_reasoning_effort=" + json.dumps(effort), "-c", "mcp_servers={}",
                 "-c", "developer_instructions=" + json.dumps(SYSTEM, ensure_ascii=False)]
         for path, _, _ in images:
             args += ["--image", str(path)]
@@ -163,7 +165,7 @@ def extract(event, provider):
     return "", False
 
 
-def ask(provider, prompt, model="", progress=None, images=()):
+def ask(provider, prompt, model="", progress=None, images=(), effort=""):
     # The caller's Process owns this group, including its CLI child.
     try:
         if os.getsid(0) != os.getpid():
@@ -177,7 +179,7 @@ def ask(provider, prompt, model="", progress=None, images=()):
         root = Path(folder)
         error_path = root / "stderr.txt"
         with error_path.open("w+") as errors:
-            proc = subprocess.Popen(commands(provider, root, model, attachments), cwd=root, env=environment(), stdin=subprocess.PIPE,
+            proc = subprocess.Popen(commands(provider, root, model, attachments, effort), cwd=root, env=environment(), stdin=subprocess.PIPE,
                                     stdout=subprocess.PIPE, stderr=errors, text=True, bufsize=1)
             proc.stdin.write(input_message(provider, prompt, attachments, root))
             proc.stdin.close()
@@ -209,10 +211,11 @@ def main():
     p.add_argument("--provider", choices=list(CLI), required=True)
     p.add_argument("--model", default="")
     p.add_argument("--image", action="append", default=[])
+    p.add_argument("--effort", default="")
     a = p.parse_args()
     try:
         result = ask(a.provider, sys.stdin.read(), a.model,
-                     lambda text: print(json.dumps({"type": "progress", "text": text}, ensure_ascii=False), flush=True), images=a.image)
+                     lambda text: print(json.dumps({"type": "progress", "text": text}, ensure_ascii=False), flush=True), images=a.image, effort=a.effort)
         print(json.dumps({"type": "result", **result}, ensure_ascii=False), flush=True)
     except Exception as error:
         print(json.dumps({"type": "error", "error": str(error)[-2000:]}, ensure_ascii=False), flush=True)

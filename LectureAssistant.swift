@@ -108,6 +108,7 @@ struct HistoryEntry: Identifiable {
             guard provider != oldValue else { return }
             cancelRecommendations()
             modelName = UserDefaults.standard.string(forKey: "assistantModel."+provider) ?? AIModelSelection.defaultModel(for: provider)
+            effortName = UserDefaults.standard.string(forKey: "assistantEffort."+provider) ?? ""
             UserDefaults.standard.set(provider, forKey: "assistantProvider")
         }
     }
@@ -118,13 +119,19 @@ struct HistoryEntry: Identifiable {
             UserDefaults.standard.set(modelName, forKey: "assistantModel")
         }
     }
+    @Published var effortName = UserDefaults.standard.string(forKey: "assistantEffort."+(UserDefaults.standard.string(forKey: "assistantProvider") ?? "codex")) ?? "" {
+        didSet {
+            if effortName != oldValue { cancelRecommendations() }
+            UserDefaults.standard.set(effortName, forKey: "assistantEffort."+provider)
+        }
+    }
     @Published var taskModels = AIModelRoutes.load() {
         didSet {
             if taskModels.overrides[AIModelTask.questions.rawValue] != oldValue.overrides[AIModelTask.questions.rawValue] { cancelRecommendations() }
             taskModels.save()
         }
     }
-    var defaultModelSelection: AIModelSelection { AIModelSelection(provider: provider, model: modelName) }
+    var defaultModelSelection: AIModelSelection { AIModelSelection(provider: provider, model: modelName, effort: effortName) }
     func modelSelection(for task: AIModelTask) -> AIModelSelection { taskModels.selection(for: task, fallback: defaultModelSelection) }
     var recommendationModel: AIModelSelection { modelSelection(for: .questions) }
     var chatModelSelection: AIModelSelection { modelSelection(for: .chat) }
@@ -136,6 +143,7 @@ struct HistoryEntry: Identifiable {
         var selection = chatModelSelection; selection.model = value
         taskModels.overrides[AIModelTask.chat.rawValue] = selection
     }
+    @Published var speechEngine = SpeechEngineChoice.saved
     @Published var vocabulary = UserDefaults.standard.string(forKey: "lectureVocabulary") ?? ""
     @Published var autoAnalysis = UserDefaults.standard.object(forKey: "autoAnalysis") as? Bool ?? true
     @Published var screenSummaries = UserDefaults.standard.object(forKey: "screenSummaries") as? Bool ?? true
@@ -165,7 +173,7 @@ struct HistoryEntry: Identifiable {
     let playback = LecturePlayback()
     func audioSyncContext(_ tab: String) -> AudioSyncContext {
         let selection = modelSelection(for: .document)
-        return AudioSyncContext(session: session, run: run, project: project, tab: tab, provider: selection.provider, model: selection.model)
+        return AudioSyncContext(session: session, run: run, project: project, tab: tab, provider: selection.provider, model: selection.model, effort: selection.effort)
     }
     @Published var recordLinkError: String?
     var linkedRecordWindows: [String: LinkedRecordWindow] = [:]
@@ -347,7 +355,7 @@ struct HistoryEntry: Identifiable {
         if !captureActive { screenStatus = screenCaptureEnabled ? selectedDisplayName + " · 대기" : "화면 캡처 꺼짐" }
         let value: [String: Any] = ["display": selectedDisplay, "microphone": selectedMicrophone, "system_audio": systemAudio, "screen_capture_enabled": screenCaptureEnabled,
                                   "screen_permission": CGPreflightScreenCaptureAccess(), "microphone_permission": AVCaptureDevice.authorizationStatus(for: .audio).rawValue,
-                                  "provider": provider, "model": modelName]
+                                  "provider": provider, "model": modelName, "effort": effortName]
         try? JSONSerialization.data(withJSONObject: value, options: .prettyPrinted).write(to: run.appendingPathComponent("input-settings.json"), options: .atomic)
     }
     func refresh() {
@@ -392,7 +400,7 @@ struct HistoryEntry: Identifiable {
         }
         guard mic != nil || systemAudio else { captureError = "마이크 또는 컴퓨터 소리 중 하나를 켜 주세요."; return }
         do {
-            try await speech.authorize()
+            try await speech.authorize(engine: speechEngine)
             try invalidateFinalDocumentForCapture()
             let sources = [(mic != nil ? "microphone" : nil), "system"].compactMap { $0 }
             let words = vocabulary.split(whereSeparator: { $0 == "," || $0 == "\n" }).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
@@ -457,7 +465,7 @@ struct HistoryEntry: Identifiable {
         let requestedTitle = latest.title, id = latest.id, token = UUID()
         titleTokens[path] = token
         let prompt = TitleMethod.instruction + "\n입력:" + jsonText(TitleMethod.payload(latest))
-        let job = titleAI.request(provider: provider, model: modelName, prompt: prompt) { [weak self] result in
+        let job = titleAI.request(provider: provider, model: modelName, effort: effortName, prompt: prompt) { [weak self] result in
             guard let self, self.titleTokens[path] == token else { return }
             self.titleTokens.removeValue(forKey: path); self.titleJobs.removeValue(forKey: path)
             // Selection changes may cancel document work, but never this short
@@ -475,12 +483,13 @@ struct HistoryEntry: Identifiable {
         }
         if titleTokens[path] == token { titleJobs[path] = job }
     }
-    func applySettings(display: String, microphone: String, system: Bool, openOnMain: Bool, lowLoad: Bool, echoCancellation: Bool = true) async {
+    func applySettings(display: String, microphone: String, system: Bool, openOnMain: Bool, lowLoad: Bool, echoCancellation: Bool = true, speechEngine: String? = nil) async {
         guard canCreateSession else { return }
         guard displays.contains(where: { $0.id == display }) else { settingsError = "연결된 화면을 선택해 주세요."; return }
-        let resume = captureActive && (display != selectedDisplay || microphone != selectedMicrophone || system != systemAudio || echoCancellation != self.echoCancellation)
+        let resume = captureActive && (display != selectedDisplay || microphone != selectedMicrophone || system != systemAudio || echoCancellation != self.echoCancellation || (speechEngine ?? self.speechEngine) != self.speechEngine)
         captureBusy = true; if resume { await pauseCapture() }
         self.echoCancellation = echoCancellation
+        if let speechEngine { self.speechEngine = speechEngine; UserDefaults.standard.set(speechEngine, forKey: SpeechEngineChoice.key) }
         selectedDisplay = display; selectedMicrophone = microphone; systemAudio = system; openOnMainDisplay = openOnMain
         let defaults = UserDefaults.standard
         defaults.set(echoCancellation, forKey: "captureEchoCancellation")
@@ -693,7 +702,7 @@ struct HistoryEntry: Identifiable {
                          "screen_context": screenPlan.payload, "screen_evidence": Array(session.screenEvidencePayload.suffix(24))]
         let prompt = instructions + format + jsonText(CumulativeMethod.payload(session).merging(input) { _, new in new })
         let selectedModel = modelSelection(for: .summary)
-        analysisJob = ai.request(provider: selectedModel.provider, model: selectedModel.model, prompt: prompt, images: screenPlan.imageURLs) { [weak self] result in
+        analysisJob = ai.request(provider: selectedModel.provider, model: selectedModel.model, effort: selectedModel.effort, prompt: prompt, images: screenPlan.imageURLs) { [weak self] result in
             guard let self, self.session.id == id else { return }
             self.analysisBusy = false; self.analysisJob = nil
             do {
@@ -735,7 +744,7 @@ struct HistoryEntry: Identifiable {
         질문에 관련이 있을 때 사용자 업무 맥락도 참고하라. 사용자 목표를 강의에서 확인한 사실로 표현하지 마라.
         """ + ScreenPlan.evidenceInstruction + jsonText(["question": question, "question_origin": trigger.map { QuestionPipeline.object($0) } ?? NSNull(), "transcript": context(), "cumulative_summary": session.notes.summary, "conversation": conversation, "screen_evidence": session.screenEvidencePayload,
                          "user_context": String(questionContext.prefix(4000)), "learning_goal": String((session.learningGoal ?? "").prefix(600))])
-        chatJob = ai.request(provider: selected.provider, model: selected.model, prompt: prompt, automatic: false, progress: { [weak self] text in
+        chatJob = ai.request(provider: selected.provider, model: selected.model, effort: selected.effort, prompt: prompt, automatic: false, progress: { [weak self] text in
             guard let self, self.session.id == sessionID, let index = self.session.messages.firstIndex(where: { $0.id == response.id }) else { return }
             self.session.messages[index].text = text
         }) { [weak self] result in

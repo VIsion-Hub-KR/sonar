@@ -51,12 +51,12 @@ enum AppRuntime {
     let project: URL
     init(project: URL) { self.project = project }
 
-    @discardableResult func request(provider: String, model: String = "", prompt: String, images: [URL] = [], timeout: TimeInterval = 150, automatic: Bool = true,
+    @discardableResult func request(provider: String, model: String = "", effort: String = "", prompt: String, images: [URL] = [], timeout: TimeInterval = 150, automatic: Bool = true,
                                    progress: @escaping (String) -> Void = { _ in },
                                    completed: @escaping (Result<String, Error>) -> Void) -> UUID {
         let id = UUID(), process = Process(), output = Pipe(), input = Pipe()
         AppRuntime.prepare(process, script: "ai_bridge.py", project: project,
-                           arguments: ["--provider", provider] + (model.isEmpty ? [] : ["--model", model]) + images.flatMap { ["--image", $0.path] })
+                           arguments: ["--provider", provider] + (model.isEmpty ? [] : ["--model", model]) + (effort.isEmpty ? [] : ["--effort", effort]) + images.flatMap { ["--image", $0.path] })
         process.standardInput = input; process.standardOutput = output
         process.standardError = FileHandle.nullDevice
         jobs[id] = Job(process: process, completed: completed)
