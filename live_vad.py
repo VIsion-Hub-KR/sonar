@@ -8,6 +8,9 @@ import uuid
 import numpy as np
 from speech_gate import SpeechGate
 
+# Frames of 32 ms without speech before the model forgets what it heard (5 s).
+IDLE_RESET = 156
+
 
 class StreamVAD:
     def __init__(self, emit):
@@ -18,7 +21,7 @@ class StreamVAD:
         self.pre = deque(maxlen=20)
         self.pending = np.zeros(0, dtype=np.float32)
         self.pending_at = 0.0
-        self.consecutive = self.voiced = self.silent = 0
+        self.consecutive = self.voiced = self.silent = self.idle = 0
         self.active = None
         self.last_time = 0.0
 
@@ -54,6 +57,13 @@ class StreamVAD:
                 self.voiced = 5
                 self.silent = 0
                 self.event("start", np.concatenate(list(self.pre)), start=self.started)
+            # Steady noise builds up in the model until clear speech scores near
+            # zero. Start afresh while nobody speaks, never during a first word.
+            self.idle = self.idle + 1 if self.consecutive == 0 else 0
+            if self.idle >= IDLE_RESET:
+                self.state = np.zeros_like(self.state)
+                self.context = np.zeros_like(self.context)
+                self.idle = 0
             return
         self.voiced += probability >= .7
         self.silent = self.silent + 1 if probability < .35 else 0

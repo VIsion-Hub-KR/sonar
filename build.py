@@ -32,7 +32,7 @@ info = {
     "CFBundleName": "Sonar",
     "CFBundleDisplayName": "Sonar",
     "CFBundleIdentifier": "com.visionhub.locallecture",
-    "CFBundleVersion": "121",
+    "CFBundleVersion": "122",
     "CFBundleURLTypes": [{"CFBundleURLName": "com.visionhub.locallecture.record", "CFBundleURLSchemes": ["lecturehelper"], "CFBundleTypeRole": "Viewer"}],
     "CFBundleShortVersionString": "2.1.0",
     "CFBundleExecutable": "LectureAssistant",

@@ -3,8 +3,8 @@ title: "Sonar"
 summary: "Sonar로 강의와 회의를 녹음하고 이 Mac에서 전사하는 방법을 설명합니다."
 tags: [Sonar, macOS, 녹음, 전사]
 created: "2026.12.12.(토) 오후 4:02"
-updated: "2026.12.24.(목) 오전 8:39"
-version: "2.1.0-build121"
+updated: "2026.12.24.(목) 오후 12:23"
+version: "2.1.0-build122"
 ---
 
 <callout icon="/icons/list_gray.svg">
@@ -156,6 +156,13 @@ echo "5541edf296d1c2eac72aa299d653ad750dc1161c8986e1a3df560c3f1507d9ca  $FILE.pa
 - 메모 편집기 의존성 라이선스 — `200 Work/Editor/dist/editor-LICENSES.txt`
 
 ## 작업로그
+
+<toggle>
+**v2.1.0 · 빌드 122 · 2026.12.24.(목) · 소음 뒤의 말이 빠지는 문제 수정**
+
+- 배경 소음이 이어진 뒤에 나온 말을 말소리로 알아보지 못하던 문제를 고쳤습니다.
+- 소음이 큰 곳에서는 말을 잡아도 전사가 틀릴 수 있습니다.
+</toggle>
 
 <toggle>
 **v2.1.0 · 빌드 121 · 2026.12.24.(목) · 발화 하나의 오류로 Cohere 2B가 꺼지는 문제 수정**
