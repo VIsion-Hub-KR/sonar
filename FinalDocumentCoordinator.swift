@@ -1,5 +1,19 @@
 import Foundation
 
+private enum DocumentStep {
+    case analyze
+    case draft(DocumentNotes.Plan?)
+    case review(DocumentNotes.Plan, String)
+
+    var label: String {
+        switch self {
+        case .analyze: return "메모 의도 분석 · 전체 전사 검색"
+        case .draft: return "최종 문서 작성"
+        case .review: return "메모별 누락 검사 · 보완"
+        }
+    }
+}
+
 @MainActor extension LectureModel {
     // Final documents belong to their record, not to whichever record is selected.
     func startFinalDocument() {
@@ -11,38 +25,39 @@ import Foundation
               !(noteEditing && noteEditTarget == "document") else { return }
         selectedTab = "document"; documentAfterAnalysis = false; aiError = ""
         do {
-            let prompt = try FinalDocumentMethod.prompt(session: snapshot, project: project)
             let token = UUID(); documentTokens[path] = token; documentBusy = true
             try setDocumentGeneration("running", error: nil, target: target, sessionID: snapshot.id)
-            try prompt.write(to: target.appendingPathComponent("final-document-prompt.txt"), atomically: true, encoding: .utf8)
-            let selectedModel = modelSelection(for: .document)
-            requestFinalDocument(snapshot: snapshot, target: target, token: token, prompt: prompt,
-                                 provider: selectedModel.provider, model: selectedModel.model, effort: selectedModel.effort, attempt: 0)
+            let step: DocumentStep = snapshot.writtenPersonalNotes.isEmpty ? .draft(nil) : .analyze
+            try requestFinalDocument(snapshot: snapshot, target: target, token: token, step: step,
+                                     selection: modelSelection(for: .document))
         } catch {
-            documentTokens.removeValue(forKey: path); documentBusy = false
+            finishDocumentJob(path)
             try? setDocumentGeneration("failed", error: error.localizedDescription, target: target, sessionID: snapshot.id)
             aiError = error.localizedDescription
         }
     }
 
-    func requestFinalDocument(snapshot: LectureSession, target: URL, token: UUID, prompt: String,
-                              provider: String, model: String, effort: String = "", attempt: Int) {
+    private func requestFinalDocument(snapshot: LectureSession, target: URL, token: UUID,
+                                      step: DocumentStep, selection: AIModelSelection, retry: String? = nil) throws {
         let path = target.path
-        let job = documentAI.request(provider: provider, model: model, effort: effort, prompt: prompt, timeout: FinalDocumentMethod.timeout, automatic: false) { [weak self] result in
+        let provider = selection.provider, model = selection.model, attempt = retry == nil ? 0 : 1
+        var prompt: String
+        switch step {
+        case .analyze: prompt = try DocumentNotes.analysis(snapshot)
+        case .draft(let plan): prompt = try FinalDocumentMethod.prompt(session:snapshot, project:project, plan:plan)
+        case .review(let plan, let draft): prompt = try DocumentNotes.review(draft, plan:plan, session:snapshot)
+        }
+        if let retry { prompt += "\n직전 응답 오류: " + retry + "\n위 규칙대로 전체 응답을 다시 작성하라." }
+        if case .draft = step {
+            try prompt.write(to: target.appendingPathComponent("final-document-prompt.txt"), atomically:true, encoding:.utf8)
+        }
+        documentStages[path] = step.label + (retry == nil ? "" : " · 재시도")
+        let job = documentAI.request(provider: provider, model: model, effort: selection.effort, prompt: prompt, timeout: FinalDocumentMethod.timeout, automatic: false) { [weak self] result in
             guard let self, self.documentTokens[path] == token else { return }
             do {
                 let response = try result.get()
-                try response.write(to: target.appendingPathComponent("final-document-response.txt"), atomically: true, encoding: .utf8)
-                let markdown: String
-                do { markdown = try FinalDocumentMethod.markdown(response) }
-                catch {
-                    if attempt == 0 {
-                        self.requestFinalDocument(snapshot: snapshot, target: target, token: token,
-                            prompt: prompt + "\n직전 응답의 형식 오류: " + error.localizedDescription + "\n위의 출력 규칙을 지켜 완성된 Markdown을 다시 작성하라.",
-                            provider: provider, model: model, effort: effort, attempt: 1)
-                        return
-                    }
-                    throw error
+                if case .draft = step {
+                    try response.write(to: target.appendingPathComponent("final-document-response.txt"), atomically:true, encoding:.utf8)
                 }
                 guard var latest = self.documentSession(at: target), latest.id == snapshot.id else {
                     throw FinalDocumentMethod.error("대상 기록이 이동되었거나 삭제됐습니다.")
@@ -51,8 +66,33 @@ import Foundation
                 guard currentNotes == (snapshot.personalNotes ?? []),
                       latest.documentEditedAt == snapshot.documentEditedAt,
                       latest.paragraphs.map({ [$0.id, String($0.start), String($0.end), $0.effectiveText] }) == snapshot.paragraphs.map({ [$0.id, String($0.start), String($0.end), $0.effectiveText] }) else {
-                    throw FinalDocumentMethod.error("작성 중 전사·메모·문서가 바뀌었습니다. 초안은 보관했습니다. 최신 내용으로 다시 정리해 주세요.")
+                    throw FinalDocumentMethod.error("작성 중 전사·메모·문서가 바뀌었습니다. 최신 내용으로 다시 정리해 주세요.")
                 }
+                var next: DocumentStep?
+                var output: (String, DocumentNoteReview?)?
+                do {
+                    switch step {
+                    case .analyze:
+                        next = .draft(try DocumentNotes.parsePlan(response, session:snapshot))
+                    case .draft(let plan):
+                        let draft = try FinalDocumentMethod.markdown(response)
+                        if let plan { next = .review(plan, draft) }
+                        else { output = (draft, nil) }
+                    case .review(let plan, let draft):
+                        output = try DocumentNotes.apply(response, draft:draft, plan:plan, session:snapshot)
+                    }
+                } catch {
+                    guard retry == nil else { throw error }
+                    try self.requestFinalDocument(snapshot:snapshot, target:target, token:token, step:step,
+                                                  selection:selection, retry:error.localizedDescription)
+                    return
+                }
+                if let next {
+                    try self.requestFinalDocument(snapshot:snapshot, target:target, token:token, step:next, selection:selection)
+                    return
+                }
+                guard let (markdown, review) = output else { throw FinalDocumentMethod.error("최종 문서가 비어 있습니다.") }
+                latest.documentNoteReview = review
                 // Reload/merge so a generated title, answer or chat written while
                 // the document was running is never replaced by the old snapshot.
                 latest.document = markdown; latest.documentCoverage = nil
@@ -74,12 +114,13 @@ import Foundation
                 self.cleanupFinalMedia(for: HistoryEntry(run: target, session: latest))
             } catch {
                 self.finishDocumentJob(path)
-                try? self.setDocumentGeneration("failed", error: error.localizedDescription, target: target, sessionID: snapshot.id)
+                let failure = step.label + " 실패 · " + error.localizedDescription
+                try? self.setDocumentGeneration("failed", error: failure, target: target, sessionID: snapshot.id)
                 if let latest = self.documentSession(at: target) {
                     self.writeDocumentAudit(latest, target: target, provider: provider, model: model, attempt: attempt)
                 }
                 if self.run == target {
-                    self.aiError = error.localizedDescription
+                    self.aiError = failure
                     self.captureStatus = "기록 종료 · 최종 문서 다시 시도 필요"
                 }
             }
@@ -122,6 +163,7 @@ import Foundation
     }
 
     func finishDocumentJob(_ path: String) {
+        documentStages.removeValue(forKey: path)
         documentTokens.removeValue(forKey: path); documentJobs.removeValue(forKey: path)
         if run.path == path { documentBusy = false; documentAfterAnalysis = false }
     }

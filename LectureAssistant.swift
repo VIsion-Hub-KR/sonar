@@ -199,6 +199,7 @@ struct HistoryEntry: Identifiable {
     let ai: AIClient
     let titleAI: AIClient
     let documentAI: AIClient
+    @Published var documentStages: [String: String] = [:]
     var documentJobs: [String: UUID] = [:]
     var documentTokens: [String: UUID] = [:]
     let questionAI: AIClient
@@ -881,6 +882,7 @@ struct HistoryEntry: Identifiable {
     func saveNoteEdit() {
         guard noteEditing else { return }
         if noteEditTarget == "document" {
+            session.documentNoteReview = nil
             session.document = noteDraft; session.documentEditedAt = Date().timeIntervalSince1970
             session.adoptDocumentTitle()
         } else { session.saveMarkdownEdit(noteDraft, seenIDs: noteSeenIDs) }

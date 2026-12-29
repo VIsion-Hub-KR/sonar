@@ -198,6 +198,7 @@ struct LectureSession: Codable, Identifiable, Equatable {
     var documentGenerationError: String? = nil
     var documentGenerationUpdatedAt: Double? = nil
     var documentMethodVersion: String? = nil
+    var documentNoteReview: DocumentNoteReview? = nil
     var liveBlocks: [LiveSummaryBlock]? = nil
     var screenFrames: [ScreenFrame]? = nil
     var screenSpans: [ScreenSpan]? = nil
