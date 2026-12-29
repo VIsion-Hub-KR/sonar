@@ -151,7 +151,7 @@ struct RecordingView: View {
         .alert("기록 링크를 열지 못했습니다", isPresented: Binding(get: { model.recordLinkError != nil }, set: { if !$0 { model.recordLinkError = nil } })) {
             Button("확인") { model.recordLinkError = nil }
         } message: { Text(model.recordLinkError ?? "") }
-        .sheet(isPresented: $model.showSettings) {
+        .sheet(isPresented: $model.showSettings, onDismiss: { model.evenG2.settingsClosed() }) {
             CaptureSettingsView(model: model).dismissSheetOnOutsideClick(enabled: !model.captureBusy) {
                 model.settingsError = ""; model.showSettings = false
             }
@@ -305,9 +305,6 @@ struct RecordingView: View {
                 }
                 Button { model.revealRun() } label: { Image(systemName: "folder") }.help("기록 폴더").accessibilityLabel("기록 폴더")
             }
-            Button { model.evenG2.show(model) } label: {
-                Label("Even G2", systemImage: "eyeglasses").fixedSize()
-            }.help("Even G2 연결 QR 열기").accessibilityLabel("Even G2 연결")
             Toggle(isOn: $model.alwaysOnTop) {
                 Image(systemName: model.alwaysOnTop ? "pin.fill" : "pin")
                     .symbolRenderingMode(.monochrome)
@@ -315,7 +312,7 @@ struct RecordingView: View {
             }.toggleStyle(.button).help("항상 위에").accessibilityLabel("항상 위에")
                 .onChange(of: model.alwaysOnTop) { model.updateWindowLevel() }
             Button { model.refreshDevices(); model.showSettings = true } label: { Image(systemName: "gearshape") }
-                .help("모니터 · 마이크 · AI 연결").accessibilityLabel("설정").disabled(!model.canCreateSession)
+                .help("모니터 · 마이크 · AI 연결 · Even G2").accessibilityLabel("설정").disabled(!model.canCreateSession)
         }.buttonStyle(.borderless).controlSize(scaledControlSize).padding(.horizontal, 12*uiScale).frame(height: 32*uiScale)
     }
     var recordViewPicker: some View {
