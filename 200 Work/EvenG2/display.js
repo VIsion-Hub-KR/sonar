@@ -34,6 +34,7 @@ export function pagesOf(frame){
   const contexts=paginate(text,6-Math.min(lines(q.text),questionLines))
   const count=Math.max(bodies.length,contexts.length)
   return Array.from({length:count},(_,j)=>({
+   questionNumber:frame.state==='live'?q.n:0,
    title:labels[frame.state]+'  '+(i+1)+'/'+frame.items.length+(count>1?'  ·  '+(j+1)+'/'+count+'쪽':''),
    body:bodies[Math.min(j,bodies.length-1)].trim(),
    contextLabel,context:contexts[Math.min(j,contexts.length-1)].trim()
@@ -41,6 +42,8 @@ export function pagesOf(frame){
  })
 }
 export function glasses(bridge,events,onChange,onVisibility){
+ // Sonar assigns increasing numbers, even as older items leave the ten-question list.
+ let newest=0,wakeOnQuestion=false
  let hidden=false,current='',ready=false,last='',next='',writing=false,failed=false
  async function flush(){
   if(writing||next===last)return
@@ -65,21 +68,29 @@ export function glasses(bridge,events,onChange,onVisibility){
    // Older bridges deliver only a text event, without the input source.
    if(ev.eventSource===EventSourceType.TOUCH_EVENT_FROM_GLASSES_R||
       ev.eventSource===EventSourceType.TOUCH_EVENT_FROM_GLASSES_L)void bridge.shutDownPageContainer(1)
-   else toggle()
+   else toggle(true)
   }
   else if(!hidden&&(t===0||t===2))events(1)
   else if(!hidden&&t===1)events(-1)
   else if(t===4){last='';void flush()}
  })
  // Keep the event container alive and replace its entire text with a blank.
- function write(content){
+ function write(content,questionNumber=0){
   current=content
+  if(questionNumber>newest){
+   newest=questionNumber
+   if(hidden&&wakeOnQuestion)setHidden(false)
+  }
   next=hidden?' ':content
   return flush()
  }
- function toggle(){
-  hidden=!hidden
+ function setHidden(value){
+  hidden=value
   onVisibility(hidden)
+ }
+ function toggle(fromRing=false){
+  wakeOnQuestion=fromRing
+  setHidden(!hidden)
   return write(current)
  }
  return {write,toggle,ok(){return ready&&!failed&&last===next}}
