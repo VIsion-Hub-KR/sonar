@@ -60,7 +60,13 @@ import Foundation
                 latest.documentEditedAt = nil; latest.documentGenerationState = "complete"
                 latest.documentGenerationError = nil; latest.documentGenerationUpdatedAt = Date().timeIntervalSince1970
                 latest.documentMethodVersion = FinalDocumentMethod.version
+                // Creating a document while paused bypasses finishRecording().
+                // Save the fallback with the document, then start exactly one title job.
+                let needsTitle = latest.hasDefaultTitle && latest.prepareAutomaticTitle()
                 try self.storeDocumentSession(latest, at: target)
+                if needsTitle {
+                    self.requestPreparedTitle(for: HistoryEntry(run: target, session: latest))
+                }
                 self.writeDocumentAudit(latest, target: target, provider: provider, model: model, attempt: attempt)
                 self.finishDocumentJob(path)
                 if self.run == target { self.captureStatus = "기록 종료 · 최종 문서가 저장됐습니다" }
