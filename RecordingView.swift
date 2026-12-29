@@ -350,6 +350,16 @@ struct RecordingView: View {
         if model.selectedTab == "record" { markdownRecord }
         else if model.selectedTab == "document" {
             VStack(alignment: .leading, spacing: 0*uiScale) {
+                if let stage = model.documentStages[model.run.path] {
+                    Text(stage).font(.caption).foregroundStyle(.secondary).padding(.vertical, 4)
+                } else if let review = model.session.documentNoteReview, !model.noteEditing,
+                          model.session.documentGenerationState == "complete" {
+                    DisclosureGroup("작성 당시 " + review.summary) {
+                        ScrollView {
+                            Text(review.details).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                        }.frame(maxHeight: 150)
+                    }.font(.caption).padding(.vertical, 4)
+                }
                 if model.noteEditing && model.noteEditTarget == "document" {
                     RichTextEditor(text: $model.noteDraft, bridge: model.editorBridge, search: model.contentSearch).id(model.session.id+"-edit-document").frame(maxWidth: .infinity, maxHeight: .infinity)
                         .help("문장을 클릭해 수정하세요. 서식 버튼이나 / 메뉴로 제목·목록·표를 바꿀 수 있습니다.")
