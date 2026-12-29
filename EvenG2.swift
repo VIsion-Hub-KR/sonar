@@ -195,7 +195,7 @@ struct EvenG2Settings: View {
                 Button(link.live ? "전송 중지" : "실시간 질문 시작") { link.toggle() }
                     .buttonStyle(.borderedProminent).controlSize(.large).disabled(link.qr == nil)
             }
-            Text("신뢰하는 Wi-Fi에서만 사용하세요. QR과 연결 주소는 공유하지 마세요.\n반지를 두 번 탭하면 질문과 근거를 숨기거나 다시 표시합니다. 전송 중인 기록이 끝나면 연결이 해제됩니다.").font(.caption).foregroundStyle(.secondary)
+            Text("신뢰하는 Wi-Fi에서만 사용하세요. QR과 연결 주소는 공유하지 마세요.\n반지를 두 번 탭하면 질문과 근거가 숨겨집니다. 새 질문이 오거나 다시 두 번 탭하면 표시됩니다.\n전송 중인 기록이 끝나면 연결이 해제됩니다.").font(.caption).foregroundStyle(.secondary)
         }.padding(.horizontal, 8).padding(.vertical, 12)
     }
     private var summary: String {

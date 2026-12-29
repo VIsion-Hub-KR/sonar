@@ -42,10 +42,11 @@ try{
   textContainerUpgrade:async p=>{draws.push(p.content);return true},
   shutDownPageContainer:()=>exits++
  },delta=>moves+=delta,()=>{},value=>hidden=value)
- await device.write(frameText(pages[0]))
+ const draw=page=>device.write(frameText(page),page.questionNumber)
+ await draw(pages[0])
  const ring=()=>listener({sysEvent:{eventType:3,eventSource:2}})
  ring()
- await device.write(frameText(pages[1]))
+ await draw(pages[1])
  listener({sysEvent:{eventType:0}})
  listener({sysEvent:{eventType:4}})
  await new Promise(resolve=>setImmediate(resolve))
@@ -57,9 +58,38 @@ try{
  assert.equal(exits,0)
  listener({textEvent:{eventType:3}})
  assert.ok(hidden)
+ // The user hid an older page. Replacing the context or reconnecting must not wake it.
+ const changed={...data.items[0],context:'수정된 근거입니다.'}
+ const pageFor=items=>pagesOf({state:'live',items})[0]
+ const blankFrom=draws.length
+ await draw(pageFor([changed]))
+ await draw(pagesOf({state:'offline',items:[]})[0])
+ await draw(pagesOf({state:'waiting',items:[]})[0])
+ await draw(pages[0])
+ assert.ok(hidden && draws.slice(blankFrom).every(text=>text.trim()===''))
+ // Ten items before and after. The newest of several arrivals wins.
+ const newer={...changed,n:11,text:'새 질문입니다.'}
+ const newest={...changed,n:12,text:'가장 최신 질문입니다.',context:'최신 근거입니다.'}
+ const arrival=pageFor([newest,newer,...data.items.slice(0,8)])
+ await draw(arrival)
+ assert.ok(!hidden)
+ assert.equal(draws.at(-1),'추천 질문  1/10\n가장 최신 질문입니다.\n\n강의에서 나온 말\n최신 근거입니다.')
+ ring()
+ await draw(arrival)
+ await draw(pageFor([newer]))
+ await draw(arrival)
+ assert.ok(hidden && draws.at(-1).trim()==='')
+ await draw(pageFor([{...newest,n:13,text:'다음 질문입니다.'}]))
+ assert.ok(!hidden && draws.at(-1).includes('다음 질문입니다.'))
+ // A deliberate hide from the phone stays in effect until manually restored.
+ await device.toggle()
+ await draw(pageFor([{...newest,n:14}]))
+ assert.ok(hidden)
+ await device.toggle()
+ assert.ok(!hidden)
  listener({sysEvent:{eventType:3,eventSource:1}})
  assert.equal(exits,1)
- console.log('PASS local server, authentication, 10 question pairs, spacing, ring hide/update/restore, exit')
+ console.log('PASS local server, authentication, 10 question pairs, spacing, ring hide, new-question wake, repeats, reconnect, phone hide, exit')
 }finally{
  server?.kill()
  rmSync(dir,{recursive:true,force:true})

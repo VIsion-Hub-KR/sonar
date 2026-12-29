@@ -12,7 +12,7 @@ function render(){
  $('contextLabel').textContent=page.contextLabel??''
  $('context').textContent=page.context??''
  $('controls').hidden=pages.length<2
- if(device)void device.write(frameText(page))
+ if(device)void device.write(frameText(page),page.questionNumber)
 }
 function move(by){if(pages.length){index=(index+by+pages.length)%pages.length;render()}}
 $('prev').onclick=()=>move(-1);$('next').onclick=()=>move(1)
