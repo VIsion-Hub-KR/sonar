@@ -1,10 +1,11 @@
+import {Sys_ItemEvent,Text_ItemEvent} from '@evenrealities/even_hub_sdk'
 import assert from 'node:assert/strict'
 import {execFileSync,spawn} from 'node:child_process'
 import {readFileSync,mkdtempSync,rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {once} from 'node:events'
 import {seal,open} from './wire.js'
-import {glasses,frameText,pagesOf} from './display.js'
+import {glasses,frameText,pagesOf,pageForPosition} from './display.js'
 
 const dir=mkdtempSync(tmpdir()+'/sonar-test-')
 let server
@@ -49,6 +50,12 @@ try{
  assert.ok(long.length>1)
  long.forEach((p,i)=>assert.equal(p.title,'추천 질문 103번  ·  '+(i+1)+'/'+long.length+'쪽'))
  assert.equal(pagesOf({state:'demo',items:[data.items[0]]})[0].title,'예시 질문')
+ const inserted=pagesOf({state:'live',items:[{...data.items[0],n:104}]})
+ const expanded=[...inserted,...long,...sparse]
+ assert.equal(pageForPosition(expanded,long[1]),2,'keep page after insert')
+ assert.equal(pageForPosition(expanded,sparse[1]),long.length+2,'keep question after edit')
+ assert.equal(pageForPosition([inserted[0],long[0]],long[1]),1,'clamp shortened question')
+ assert.equal(pageForPosition(sparse,long[1]),0,'removed question')
  let listener,hidden=false,exits=0,moves=0
  const draws=[]
  const device=glasses({
@@ -60,6 +67,44 @@ try{
  const draw=page=>device.write(frameText(page),page.questionNumber)
  await draw(pages[0])
  const ring=()=>listener({sysEvent:{eventType:3,eventSource:2}})
+ const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+ const tap=()=>listener({sysEvent:{eventType:0,eventSource:2}})
+ // Event kind 0 is a valid click. Missing/unknown kinds are not clicks.
+ listener({sysEvent:Sys_ItemEvent.fromJson({})})
+ listener({textEvent:Text_ItemEvent.fromJson({containerID:1})})
+ listener({sysEvent:Sys_ItemEvent.fromJson({eventType:555})})
+ listener({textEvent:{containerID:2,eventType:0}})
+ await wait(400)
+ assert.equal(moves,0,'untyped or foreign input must not move')
+ tap()
+ listener({textEvent:{eventType:0,containerID:1}})
+ listener({sysEvent:{eventType:2}})
+ await wait(550)
+ assert.equal(moves,1,'one tap across several callbacks')
+ moves=0
+ tap()
+ await wait(65)
+ ring()
+ listener({textEvent:{eventType:3}})
+ await wait(550)
+ assert.equal(moves,0,'double tap cancels pending single')
+ assert.ok(hidden,'duplicate double tap must not restore')
+ ring()
+ await wait(550)
+ assert.ok(!hidden)
+ tap()
+ listener({sysEvent:{eventType:5}})
+ tap()
+ listener({sysEvent:{eventType:4}})
+ tap()
+ await wait(550)
+ assert.equal(moves,0,'no stale taps on foreground')
+ listener({textEvent:{eventType:1,containerID:1}})
+ listener({textEvent:{eventType:1,containerID:1}})
+ await wait(550)
+ assert.equal(moves,-1,'one swipe')
+ moves=0
+ draws.length=1
  ring()
  await draw(pages[1])
  listener({sysEvent:{eventType:0}})
@@ -68,9 +113,11 @@ try{
  assert.ok(hidden)
  assert.equal(moves,0)
  assert.ok(draws.slice(1).every(s=>s.trim()===''))
+ await wait(550)
  ring()
  assert.equal(draws.at(-1),frameText(pages[1]))
  assert.equal(exits,0)
+ await wait(550)
  listener({textEvent:{eventType:3}})
  assert.ok(hidden)
  // The user hid an older page. Replacing the context or reconnecting must not wake it.
@@ -86,9 +133,11 @@ try{
  const newer={...changed,n:11,text:'새 질문입니다.'}
  const newest={...changed,n:12,text:'가장 최신 질문입니다.',context:'최신 근거입니다.'}
  const arrival=pageFor([newest,newer,...data.items.slice(0,8)])
+ assert.ok(device.shouldWake(arrival.questionNumber))
  await draw(arrival)
  assert.ok(!hidden)
  assert.equal(draws.at(-1),'추천 질문 12번\n가장 최신 질문입니다.\n\n강의에서 나온 말\n최신 근거입니다.')
+ await wait(550)
  ring()
  await draw(arrival)
  await draw(pageFor([newer]))
@@ -102,9 +151,10 @@ try{
  assert.ok(hidden)
  await device.toggle()
  assert.ok(!hidden)
+ await wait(550)
  listener({sysEvent:{eventType:3,eventSource:1}})
  assert.equal(exits,1)
- console.log('PASS local server, authentication, 10 Sonar numbers and pairs, gaps, pagination, spacing, ring hide, new-question wake, repeats, reconnect, phone hide, exit')
+ console.log('PASS input filtering, duplicate taps, double tap, foreground, swipe, position, local server, authentication, 10 Sonar numbers and pairs, gaps, pagination, spacing, ring hide, new-question wake, repeats, reconnect, phone hide, exit')
 }finally{
  server?.kill()
  rmSync(dir,{recursive:true,force:true})

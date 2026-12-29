@@ -1,8 +1,8 @@
 import {waitForEvenAppBridge} from '@evenrealities/even_hub_sdk'
-import {pagesOf,glasses,frameText} from './display.js'
+import {pagesOf,glasses,frameText,pageForPosition} from './display.js'
 import {seal,open} from './wire.js'
 const $=id=>document.getElementById(id)
-let revision='',pages=[],index=0,sig='',device,hidden=false
+let revision='',pages=[],index=0,sig='',position,device,hidden=false
 function render(){
  const page=pages[index]
  if(!page)return
@@ -12,13 +12,23 @@ function render(){
  $('contextLabel').textContent=page.contextLabel??''
  $('context').textContent=page.context??''
  $('controls').hidden=pages.length<2
- if(device)void device.write(frameText(page),page.questionNumber)
+ if(page.questionNumber)position={questionNumber:page.questionNumber,part:page.part}
+ // Track the highest number received, independent of which question is visible.
+ if(device)void device.write(frameText(page),pages[0].questionNumber)
 }
-function move(by){if(pages.length){index=(index+by+pages.length)%pages.length;render()}}
+function move(by){
+ device?.cancelMove()
+ if(pages.length){index=(index+by+pages.length)%pages.length;render()}
+}
 $('prev').onclick=()=>move(-1);$('next').onclick=()=>move(1)
 // Swift may serialize identical items in a different key order on each poll.
 function show(state,items=[],signature=state){
- if(signature!==sig){sig=signature;pages=pagesOf({state,items});index=0}
+ if(signature!==sig){
+  sig=signature
+  pages=pagesOf({state,items})
+  if(state==='demo'||state==='pair')position=undefined
+  index=device?.shouldWake(pages[0].questionNumber)?0:pageForPosition(pages,position)
+ }
  render()
 }
 
