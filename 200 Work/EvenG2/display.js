@@ -37,12 +37,21 @@ export function pagesOf(frame){
   const contexts=paginate(text,6-Math.min(lines(q.text),questionLines))
   const count=Math.max(bodies.length,contexts.length)
   return Array.from({length:count},(_,j)=>({
-   questionNumber,
+   questionNumber,part:j,
    title:title+(count>1?'  ·  '+(j+1)+'/'+count+'쪽':''),
    body:bodies[Math.min(j,bodies.length-1)].trim(),
    contextLabel,context:contexts[Math.min(j,contexts.length-1)].trim()
   }))
  })
+}
+// Keep the logical question and subpage, even after inserts or a temporary disconnect.
+export function pageForPosition(pages,position){
+ if(!position)return 0
+ const first=pages.findIndex(p=>p.questionNumber===position.questionNumber)
+ if(first<0)return 0
+ let i=first
+ while(i-first<position.part&&pages[i+1]?.questionNumber===position.questionNumber)i++
+ return i
 }
 export function glasses(bridge,events,onChange,onVisibility){
  // Sonar assigns increasing numbers, even as older items leave the ten-question list.
@@ -63,31 +72,59 @@ export function glasses(bridge,events,onChange,onVisibility){
   }catch{failed=true}
   finally{clearTimeout(watchdog);writing=false;onChange(!failed);if(next!==content)void flush()}
  }
+ // One gesture may arrive through both the text and system channels.
+ // Delay a single tap so an explicit double tap can cancel it.
+ const gestureGap=500,singleDelay=320
+ let pending,blockedUntil=0,lastDouble=-Infinity,foreground=true
+ function cancelMove(){
+  clearTimeout(pending)
+  pending=undefined
+ }
  bridge.onEvenHubEvent(e=>{
-  const ev=e.textEvent??e.sysEvent
-  if(!ev)return
-  const t=ev.eventType??0
+  const ev=e.sysEvent?.eventType!=null?e.sysEvent:e.textEvent
+  if(!ev||ev.eventType==null)return // 0 is CLICK, never a default for missing data.
+  if(ev.containerID!=null&&ev.containerID!==1)return
+  if(ev.containerName&&ev.containerName!=='sonar')return
+  const t=ev.eventType,now=performance.now()
+  if(t===OsEventTypeList.FOREGROUND_ENTER_EVENT||t===OsEventTypeList.FOREGROUND_EXIT_EVENT){
+   cancelMove()
+   foreground=t===OsEventTypeList.FOREGROUND_ENTER_EVENT
+   blockedUntil=now+gestureGap
+   if(foreground){last='';void flush()}
+   return
+  }
+  if(!foreground||!ready)return
   if(t===OsEventTypeList.DOUBLE_CLICK_EVENT){
+   cancelMove()
+   if(now-lastDouble<gestureGap)return
+   lastDouble=now
+   blockedUntil=now+gestureGap
    // Older bridges deliver only a text event, without the input source.
    if(ev.eventSource===EventSourceType.TOUCH_EVENT_FROM_GLASSES_R||
       ev.eventSource===EventSourceType.TOUCH_EVENT_FROM_GLASSES_L)void bridge.shutDownPageContainer(1)
    else toggle(true)
+   return
   }
-  else if(!hidden&&(t===0||t===2))events(1)
-  else if(!hidden&&t===1)events(-1)
-  else if(t===4){last='';void flush()}
+  if(hidden||now<blockedUntil||pending!==undefined)return
+  if(t!==OsEventTypeList.CLICK_EVENT&&t!==OsEventTypeList.SCROLL_TOP_EVENT&&
+     t!==OsEventTypeList.SCROLL_BOTTOM_EVENT)return
+  blockedUntil=now+gestureGap
+  pending=setTimeout(()=>{
+   pending=undefined
+   if(!hidden&&foreground&&performance.now()-now<1000)events(t===OsEventTypeList.SCROLL_TOP_EVENT?-1:1)
+  },singleDelay)
  })
+ function shouldWake(number){return hidden&&wakeOnQuestion&&number>newest}
  // Keep the event container alive and replace its entire text with a blank.
  function write(content,questionNumber=0){
   current=content
-  if(questionNumber>newest){
-   newest=questionNumber
-   if(hidden&&wakeOnQuestion)setHidden(false)
-  }
+  if(shouldWake(questionNumber))setHidden(false)
+  newest=Math.max(newest,questionNumber)
   next=hidden?' ':content
   return flush()
  }
  function setHidden(value){
+  cancelMove()
   hidden=value
   onVisibility(hidden)
  }
@@ -96,5 +133,5 @@ export function glasses(bridge,events,onChange,onVisibility){
   setHidden(!hidden)
   return write(current)
  }
- return {write,toggle,ok(){return ready&&!failed&&last===next}}
+ return {write,toggle,cancelMove,shouldWake,ok(){return ready&&!failed&&last===next}}
 }
