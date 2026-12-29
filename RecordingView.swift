@@ -305,6 +305,9 @@ struct RecordingView: View {
                 }
                 Button { model.revealRun() } label: { Image(systemName: "folder") }.help("기록 폴더").accessibilityLabel("기록 폴더")
             }
+            Button { model.evenG2.show(model) } label: {
+                Label("Even G2", systemImage: "eyeglasses").fixedSize()
+            }.help("Even G2 연결 QR 열기").accessibilityLabel("Even G2 연결")
             Toggle(isOn: $model.alwaysOnTop) {
                 Image(systemName: model.alwaysOnTop ? "pin.fill" : "pin")
                     .symbolRenderingMode(.monochrome)
