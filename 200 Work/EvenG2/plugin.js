@@ -16,8 +16,8 @@ function render(){
 }
 function move(by){if(pages.length){index=(index+by+pages.length)%pages.length;render()}}
 $('prev').onclick=()=>move(-1);$('next').onclick=()=>move(1)
-function show(state,items=[]){
- const signature=JSON.stringify([state,items])
+// Swift may serialize identical items in a different key order on each poll.
+function show(state,items=[],signature=state){
  if(signature!==sig){sig=signature;pages=pagesOf({state,items});index=0}
  render()
 }
@@ -52,7 +52,7 @@ async function poll(){
   if(!res.ok)throw Error()
   const frame=open(new Uint8Array(await res.arrayBuffer()),key)
   if(frame.challenge!==challenge)throw Error()
-  revision=frame.revision;show(frame.state,frame.items)
+  revision=frame.revision;show(frame.state,frame.items,revision)
  }catch{show('offline')}
  finally{clearTimeout(timer);setTimeout(poll,1200)}
 }
