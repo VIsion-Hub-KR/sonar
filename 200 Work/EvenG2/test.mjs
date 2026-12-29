@@ -29,11 +29,26 @@ try{
  assert.equal(res.status,200)
  const data=open(new Uint8Array(await res.arrayBuffer()),key)
  assert.equal(data.challenge,challenge)
+ // Polling an unchanged list must keep the revision used for page selection.
+ const again=await post(key)
+ const repeated=open(new Uint8Array(await again.arrayBuffer()),key)
+ assert.ok(data.revision)
+ assert.equal(repeated.revision,data.revision)
+ assert.deepEqual(repeated.items,data.items)
  const pages=pagesOf(data)
  assert.equal(pages.length,10)
  for(const [i,p] of pages.entries()){
-  assert.equal(frameText(p),'추천 질문  '+(i+1)+'/10\n질문 '+(i+1)+'번입니다.\n\n강의에서 나온 말\n연결된 강의 발언 '+(i+1)+'번입니다.')
+  const n=10-i
+  assert.equal(p.questionNumber,n)
+  assert.equal(frameText(p),'추천 질문 '+n+'번\n질문 '+n+'번입니다.\n\n강의에서 나온 말\n연결된 강의 발언 '+n+'번입니다.')
  }
+ // Gaps and a rolling ten-item window must not renumber the remaining questions.
+ const sparse=pagesOf({state:'live',items:[data.items[2],data.items[3],data.items[5]]})
+ assert.deepEqual(sparse.map(p=>p.title),['추천 질문 8번','추천 질문 7번','추천 질문 5번'])
+ const long=pagesOf({state:'live',items:[{...data.items[0],n:103,text:'긴 질문입니다. '.repeat(30)}]})
+ assert.ok(long.length>1)
+ long.forEach((p,i)=>assert.equal(p.title,'추천 질문 103번  ·  '+(i+1)+'/'+long.length+'쪽'))
+ assert.equal(pagesOf({state:'demo',items:[data.items[0]]})[0].title,'예시 질문')
  let listener,hidden=false,exits=0,moves=0
  const draws=[]
  const device=glasses({
@@ -73,7 +88,7 @@ try{
  const arrival=pageFor([newest,newer,...data.items.slice(0,8)])
  await draw(arrival)
  assert.ok(!hidden)
- assert.equal(draws.at(-1),'추천 질문  1/10\n가장 최신 질문입니다.\n\n강의에서 나온 말\n최신 근거입니다.')
+ assert.equal(draws.at(-1),'추천 질문 12번\n가장 최신 질문입니다.\n\n강의에서 나온 말\n최신 근거입니다.')
  ring()
  await draw(arrival)
  await draw(pageFor([newer]))
@@ -89,7 +104,7 @@ try{
  assert.ok(!hidden)
  listener({sysEvent:{eventType:3,eventSource:1}})
  assert.equal(exits,1)
- console.log('PASS local server, authentication, 10 question pairs, spacing, ring hide, new-question wake, repeats, reconnect, phone hide, exit')
+ console.log('PASS local server, authentication, 10 Sonar numbers and pairs, gaps, pagination, spacing, ring hide, new-question wake, repeats, reconnect, phone hide, exit')
 }finally{
  server?.kill()
  rmSync(dir,{recursive:true,force:true})

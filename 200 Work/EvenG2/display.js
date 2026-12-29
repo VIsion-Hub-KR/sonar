@@ -25,7 +25,10 @@ export function frameText(page){
 }
 export function pagesOf(frame){
  if(!frame.items.length)return [{title:labels[frame.state],body:hints[frame.state]}]
- return frame.items.flatMap((q,i)=>{
+ return frame.items.flatMap(q=>{
+  // A question keeps its Sonar number when others are answered or leave the list.
+  const questionNumber=frame.state==='live'?q.n:0
+  const title=labels[frame.state]+(questionNumber>0?' '+questionNumber+'번':'')
   const contextLabel=contextLabels[q.kind]??'강의에서 나온 말'
   const text=q.context||'연결된 발언 없음'
   // Nine lines (243px) including two headings and one blank line in the 250px container.
@@ -34,8 +37,8 @@ export function pagesOf(frame){
   const contexts=paginate(text,6-Math.min(lines(q.text),questionLines))
   const count=Math.max(bodies.length,contexts.length)
   return Array.from({length:count},(_,j)=>({
-   questionNumber:frame.state==='live'?q.n:0,
-   title:labels[frame.state]+'  '+(i+1)+'/'+frame.items.length+(count>1?'  ·  '+(j+1)+'/'+count+'쪽':''),
+   questionNumber,
+   title:title+(count>1?'  ·  '+(j+1)+'/'+count+'쪽':''),
    body:bodies[Math.min(j,bodies.length-1)].trim(),
    contextLabel,context:contexts[Math.min(j,contexts.length-1)].trim()
   }))
