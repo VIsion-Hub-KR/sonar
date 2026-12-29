@@ -32,7 +32,7 @@ info = {
     "CFBundleName": "Sonar",
     "CFBundleDisplayName": "Sonar",
     "CFBundleIdentifier": "com.visionhub.locallecture",
-    "CFBundleVersion": "124",
+    "CFBundleVersion": "125",
     "CFBundleURLTypes": [{"CFBundleURLName": "com.visionhub.locallecture.record", "CFBundleURLSchemes": ["lecturehelper"], "CFBundleTypeRole": "Viewer"}],
     "CFBundleShortVersionString": "2.1.0",
     "CFBundleExecutable": "LectureAssistant",
@@ -41,6 +41,7 @@ info = {
     "LSApplicationCategoryType": "public.app-category.productivity",
     "LSMinimumSystemVersion": "15.0",
     "NSHighResolutionCapable": True,
+    "NSLocalNetworkUsageDescription": "Even G2 연결을 열면 같은 네트워크의 휴대폰으로 추천 질문과 근거를 보냅니다.",
     "NSAudioCaptureUsageDescription": "컴퓨터 소리는 이 Mac에서 전사합니다. 화면 요약을 켜면 선택한 AI에 전사와 해당 구간의 화면 이미지를 전달합니다.",
     "NSScreenCaptureUsageDescription": "선택한 모니터의 화면과 컴퓨터 소리를 이 Mac에서 강의 전사와 요약에 사용합니다.",
     "NSMicrophoneUsageDescription": "선택한 마이크의 강의 음성을 이 Mac에서 전사하고 요약하기 위해 마이크를 사용합니다.",
@@ -55,6 +56,8 @@ build_vad(root, speech_runtime, release.PYTHON_FROM_SPEECH if RELEASE else None)
 print("Local speech runtime:", verify_vad(speech_runtime))
 (contents / "Resources/config.json").write_text(json.dumps({"projectRoot": "" if RELEASE else str(root)}, ensure_ascii=False))
 shutil.copy2(root/"100 Docs/최종 문서 프롬프트.md", contents/"Resources/final-document-prompt.md")
+for name in ("even-g2.html", "even-g2-LICENSES.txt"):
+    shutil.copy2(root/"200 Work/EvenG2"/name, contents/"Resources"/name)
 shutil.copy2(root/"record_links.py", contents/"Resources/record_links.py")
 shutil.copy2(root/"content-search.js", contents/"Resources/content-search.js")
 shutil.copy2(root/"300 Outputs/AppIcon.icns", contents/"Resources/AppIcon.icns")
@@ -75,7 +78,7 @@ for index, argument in enumerate(native_echo):
 binary = contents / "MacOS/LectureAssistant"
 temporary = binary.with_suffix(".building")
 subprocess.run(["swiftc", "-parse-as-library", "-O", "-target", "arm64-apple-macos15.0",
-                *[str(root / name) for name in ["LectureAssistant.swift", "AudioFileImport.swift", "AudioImportCoordinator.swift", "RecordLinks.swift", "LecturePlayback.swift", "AudioTextAlignment.swift", "AcousticEcho.swift", "UIScale.swift", "PersonalNotes.swift", "PersonalNotesPane.swift", "FloatingPersonalNotes.swift", "RecordingView.swift", "SheetOutsideDismiss.swift", "TranscriptPane.swift", "MarkdownPane.swift", "ContentSearch.swift", "SummaryMethod.swift", "FinalDocumentMethod.swift", "FinalDocumentCoordinator.swift", "DocumentNoteReview.swift", "FinalMediaCleanup.swift", "QuestionMethod.swift", "QuestionPipeline.swift", "QuestionCoordinator.swift", "LiveNotes.swift", "ScreenContext.swift", "LectureState.swift", "AIClient.swift", "AIConnections.swift", "CaptureEngine.swift", "CaptureControls.swift", "ScreenHoverPreview.swift", "CaptureSettings.swift", "WorkerLifecycle.swift", "LiveSpeech.swift", "SpeechStream.swift", "CohereSpeech.swift"]],
+                *[str(root / name) for name in ["LectureAssistant.swift", "EvenG2.swift", "EvenG2Server.swift", "AudioFileImport.swift", "AudioImportCoordinator.swift", "RecordLinks.swift", "LecturePlayback.swift", "AudioTextAlignment.swift", "AcousticEcho.swift", "UIScale.swift", "PersonalNotes.swift", "PersonalNotesPane.swift", "FloatingPersonalNotes.swift", "RecordingView.swift", "SheetOutsideDismiss.swift", "TranscriptPane.swift", "MarkdownPane.swift", "ContentSearch.swift", "SummaryMethod.swift", "FinalDocumentMethod.swift", "FinalDocumentCoordinator.swift", "DocumentNoteReview.swift", "FinalMediaCleanup.swift", "QuestionMethod.swift", "QuestionPipeline.swift", "QuestionCoordinator.swift", "LiveNotes.swift", "ScreenContext.swift", "LectureState.swift", "AIClient.swift", "AIConnections.swift", "CaptureEngine.swift", "CaptureControls.swift", "ScreenHoverPreview.swift", "CaptureSettings.swift", "WorkerLifecycle.swift", "LiveSpeech.swift", "SpeechStream.swift", "CohereSpeech.swift"]],
                 str(root/"QuestionFeedback.swift"), str(root/"QuestionFeedbackController.swift"), str(root/"QuestionFeedbackView.swift"), str(root/"PostDocumentHook.swift"),
                 *native_echo, "-o", str(temporary), "-framework", "SwiftUI", "-framework", "AppKit",
                 "-framework", "ScreenCaptureKit", "-framework", "AVFoundation", "-framework", "CoreMedia",
@@ -97,7 +100,7 @@ for directory in [destination/"MacOS", destination/"Resources", destination/"_Co
     directory.mkdir(parents=True, exist_ok=True)
 # A new executable inode also avoids macOS caching the previous signature of
 # an executable that is still mapped by a running app.
-for relative in ["Info.plist", "Resources/config.json", "Resources/SpeexDSP-LICENSE.txt", "Resources/final-document-prompt.md", "Resources/record_links.py", "Resources/content-search.js", "Resources/AppIcon.icns", "Resources/marked.umd.js", "Resources/markdown.html", "Resources/LICENSE.md", "Resources/provenance.json", "Resources/editor.html", "Resources/editor-LICENSES.txt", "Resources/editor-provenance.json", "MacOS/LectureAssistant", "_CodeSignature/CodeResources"]:
+for relative in ["Info.plist", "Resources/even-g2.html", "Resources/even-g2-LICENSES.txt", "Resources/config.json", "Resources/SpeexDSP-LICENSE.txt", "Resources/final-document-prompt.md", "Resources/record_links.py", "Resources/content-search.js", "Resources/AppIcon.icns", "Resources/marked.umd.js", "Resources/markdown.html", "Resources/LICENSE.md", "Resources/provenance.json", "Resources/editor.html", "Resources/editor-LICENSES.txt", "Resources/editor-provenance.json", "MacOS/LectureAssistant", "_CodeSignature/CodeResources"]:
     target = destination/relative
     installing = target.with_name(target.name+".installing")
     shutil.copy2(contents/relative, installing)
@@ -116,5 +119,5 @@ print(app)
 # Once the user installs the app, keep the Dock's stable Applications target
 # current on future builds. Never launch or restart it as part of installation.
 from install_app import INSTALLED, install
-if INSTALLED.exists():
+if INSTALLED.exists() and "--no-install" not in sys.argv[1:]:
     install(app, INSTALLED)

@@ -1,0 +1,66 @@
+import assert from 'node:assert/strict'
+import {execFileSync,spawn} from 'node:child_process'
+import {readFileSync,mkdtempSync,rmSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {once} from 'node:events'
+import {seal,open} from './wire.js'
+import {glasses,frameText,pagesOf} from './display.js'
+
+const dir=mkdtempSync(tmpdir()+'/sonar-test-')
+let server
+try{
+ const binary=dir+'/fixture'
+ execFileSync('swiftc',['-parse-as-library','../../EvenG2Server.swift','ServerFixture.swift','-o',binary])
+ server=spawn(binary,['even-g2.html'])
+ const [chunk]=await once(server.stdout,'data',{signal:AbortSignal.timeout(8000)})
+ const url=new URL(chunk.toString().trim())
+ const key=Buffer.from(url.hash.slice(1),'hex')
+ assert.equal(key.length,32)
+ const get=await fetch(url.origin)
+ assert.equal(get.status,200)
+ assert.equal(await get.text(),readFileSync('even-g2.html','utf8'))
+ assert.equal((await fetch(url.origin+'/config.json')).status,404)
+ const challenge='a'.repeat(32)
+ const payload={challenge,bridge:true,rendered:false,hidden:false,revision:''}
+ const post=(key,origin=url.origin)=>fetch(url.origin+'/next',{method:'POST',headers:{Origin:origin},body:seal(payload,key)})
+ assert.equal((await post(key,'https://example.org')).status,403)
+ assert.equal((await post(crypto.getRandomValues(new Uint8Array(32)))).status,403)
+ const res=await post(key)
+ assert.equal(res.status,200)
+ const data=open(new Uint8Array(await res.arrayBuffer()),key)
+ assert.equal(data.challenge,challenge)
+ const pages=pagesOf(data)
+ assert.equal(pages.length,10)
+ for(const [i,p] of pages.entries()){
+  assert.equal(frameText(p),'추천 질문  '+(i+1)+'/10\n질문 '+(i+1)+'번입니다.\n\n강의에서 나온 말\n연결된 강의 발언 '+(i+1)+'번입니다.')
+ }
+ let listener,hidden=false,exits=0,moves=0
+ const draws=[]
+ const device=glasses({
+  onEvenHubEvent:cb=>listener=cb,
+  createStartUpPageContainer:async p=>{draws.push(p.textObject[0].content);return 0},
+  textContainerUpgrade:async p=>{draws.push(p.content);return true},
+  shutDownPageContainer:()=>exits++
+ },delta=>moves+=delta,()=>{},value=>hidden=value)
+ await device.write(frameText(pages[0]))
+ const ring=()=>listener({sysEvent:{eventType:3,eventSource:2}})
+ ring()
+ await device.write(frameText(pages[1]))
+ listener({sysEvent:{eventType:0}})
+ listener({sysEvent:{eventType:4}})
+ await new Promise(resolve=>setImmediate(resolve))
+ assert.ok(hidden)
+ assert.equal(moves,0)
+ assert.ok(draws.slice(1).every(s=>s.trim()===''))
+ ring()
+ assert.equal(draws.at(-1),frameText(pages[1]))
+ assert.equal(exits,0)
+ listener({textEvent:{eventType:3}})
+ assert.ok(hidden)
+ listener({sysEvent:{eventType:3,eventSource:1}})
+ assert.equal(exits,1)
+ console.log('PASS local server, authentication, 10 question pairs, spacing, ring hide/update/restore, exit')
+}finally{
+ server?.kill()
+ rmSync(dir,{recursive:true,force:true})
+}

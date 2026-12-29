@@ -50,6 +50,7 @@ struct HistoryEntry: Identifiable {
 
 @MainActor final class LectureModel: ObservableObject {
     @Published var session = LectureSession()
+    let evenG2 = EvenG2Panel()
     let partialDisplay = PartialDisplayState()
     var partials: [String: String] {
         get { partialDisplay.values }
@@ -930,7 +931,7 @@ struct HistoryEntry: Identifiable {
         let v = screen.visibleFrame, width = min(window.frame.width, v.width), height = min(window.frame.height, v.height)
         window.setFrame(NSRect(x: v.midX-width/2, y: v.midY-height/2, width: width, height: height), display: true)
     }
-    func cleanup() { questionFeedback.shutdown(); playback.shutdown(); if noteEditing { saveNoteEdit() }; timer?.invalidate(); partialTimer?.invalidate(); analysisDelay?.cancel(); ai.cancelAll(); cancelRecommendations(); titleAI.cancelAll(); interruptFinalDocuments(); connections.cleanup(); speech.cancel(); persist() }
+    func cleanup() { evenG2.stop(); questionFeedback.shutdown(); playback.shutdown(); if noteEditing { saveNoteEdit() }; timer?.invalidate(); partialTimer?.invalidate(); analysisDelay?.cancel(); ai.cancelAll(); cancelRecommendations(); titleAI.cancelAll(); interruptFinalDocuments(); connections.cleanup(); speech.cancel(); persist() }
 }
 
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -975,6 +976,8 @@ struct HistoryEntry: Identifiable {
                 }
                 ContentSearchCommands(search: model.contentSearch)
                 CommandMenu("기록") {
+                    Button("Even G2 연결…") { model.evenG2.show(model) }
+                    Divider()
                     Button("시작") { Task { await model.startCapture() } }
                         .keyboardShortcut(RecordingShortcut.start.key, modifiers: [.command, .shift]).disabled(!model.canStartCapture)
                     Button("잠시 멈춤") { Task { await model.pauseRecording() } }
