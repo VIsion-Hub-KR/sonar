@@ -16,6 +16,7 @@ struct CaptureSettingsView: View {
     @State private var questionContext = ""
     @State private var learningGoal = ""
     @State private var settingsTab = "capture"
+    @State private var openedG2 = false
     @State private var draftModels: [String: String] = [:]
     @State private var draftEfforts: [String: String] = [:]
     @State private var taskModels = AIModelRoutes()
@@ -27,9 +28,11 @@ struct CaptureSettingsView: View {
             HStack {
                 Label("설정", systemImage: "gearshape").font(.system(size: 22, weight: .bold)).foregroundStyle(ink)
                 Spacer()
-                Button("새로고침") { model.refreshDevices() }.disabled(model.captureBusy)
+                if settingsTab != "g2" {
+                    Button("새로고침") { model.refreshDevices() }.disabled(model.captureBusy)
+                }
             }
-            SegmentedTabs(title: "설정 종류", tags: ["capture", "ai", "context"], labels: ["화면·소리", "AI 연결·모델", "내 맥락"],
+            SegmentedTabs(title: "설정 종류", tags: ["capture", "ai", "context", "g2"], labels: ["화면·소리", "AI 연결·모델", "내 맥락", "Even G2"],
                           selection: settingsTab) { settingsTab = $0 }.equatable()
             ScrollView {
               VStack(alignment: .leading, spacing: 20) {
@@ -84,6 +87,13 @@ struct CaptureSettingsView: View {
             }
                 } else if settingsTab == "ai" {
                     AIConnectionSettings(connections: model.connections, provider: $provider, modelName: modelBinding, effort: effortBinding, taskModels: $taskModels, vocabulary: $vocabulary, autoAnalysis: $autoAnalysis)
+                } else if settingsTab == "g2" {
+                    EvenG2Settings(link: model.evenG2)
+                        .onAppear {
+                            guard !openedG2 else { return }
+                            openedG2 = true
+                            model.evenG2.prepare(model)
+                        }
                 } else {
                     VStack(alignment: .leading, spacing: 12) {
                         Label("내 일과 관심", systemImage: "person.crop.circle").font(.headline)
@@ -107,17 +117,20 @@ struct CaptureSettingsView: View {
                 }
               }.padding(.vertical, 4).padding(.trailing, 8)
             }.frame(height: 510)
-            HStack {
-                Button("화면·소리 권한") { model.openPermissions() }
-                Button("마이크 권한") { model.openPermissions(microphone: true) }
-                Button("음성 인식 권한") { model.openPermissions(speech: true) }
-                Spacer()
+            if settingsTab != "g2" {
+                HStack {
+                    Button("화면·소리 권한") { model.openPermissions() }
+                    Button("마이크 권한") { model.openPermissions(microphone: true) }
+                    Button("음성 인식 권한") { model.openPermissions(speech: true) }
+                    Spacer()
+                }
             }
             if !model.settingsError.isEmpty {
                 Text(model.settingsError).font(.system(size: 12)).foregroundStyle(.orange)
             }
             HStack {
-                Text(model.captureActive ? "화면·소리·전사 엔진을 바꿀 때만 입력을 다시 연결합니다." : "적용 후 시작을 누르면 수집합니다.")
+                Text(settingsTab == "g2" ? "Even G2 조작은 즉시 반영됩니다. 설정을 닫아도 연결은 유지됩니다." :
+                     (model.captureActive ? "화면·소리·전사 엔진을 바꿀 때만 입력을 다시 연결합니다." : "적용 후 시작을 누르면 수집합니다."))
                     .font(.system(size: 12)).foregroundStyle(.secondary)
                 Spacer()
                 Button("취소") { model.settingsError = ""; model.showSettings = false }.keyboardShortcut(.cancelAction)

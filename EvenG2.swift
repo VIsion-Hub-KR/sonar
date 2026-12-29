@@ -22,9 +22,8 @@ extension G2Frame {
     }
 }
 
-@MainActor final class EvenG2Panel: NSObject, ObservableObject, NSWindowDelegate {
+@MainActor final class EvenG2Connection: ObservableObject {
     private weak var model: LectureModel?
-    private var panel: NSPanel?
     private var server: EvenG2Server?
     private var timer: Timer?
     private var sessionID: String?
@@ -38,38 +37,25 @@ extension G2Frame {
     @Published private(set) var copied = false
     @Published private(set) var frame = G2Frame.demo
 
-    func show(_ model: LectureModel) {
+    // LectureModel owns the connection. Reopening Settings must not rotate a paired QR.
+    func prepare(_ model: LectureModel) {
         self.model = model
-        if let panel { panel.makeKeyAndOrderFront(nil); return }
-        let window = NSPanel(contentRect: .zero, styleMask: [.titled, .closable, .miniaturizable],
-                             backing: .buffered, defer: false)
-        window.title = "Sonar · Even G2"
-        window.isReleasedWhenClosed = false
-        window.isFloatingPanel = true
-        window.hidesOnDeactivate = false
-        window.level = .floating
-        window.sharingType = .none
-        window.delegate = self
-        let view = NSHostingView(rootView: EvenG2View(link: self))
-        window.contentView = view
-        window.setContentSize(view.fittingSize)
-        let screen = NSApp.keyWindow?.screen ?? NSScreen.main
-        if let area = screen?.visibleFrame {
-            window.setFrameOrigin(NSPoint(x: area.midX-window.frame.width/2,y: area.midY-window.frame.height/2))
-        } else { window.center() }
-        panel = window
-        window.makeKeyAndOrderFront(nil)
-        connect()
+        if server == nil { connect() }
     }
-    func windowWillClose(_ notification: Notification) {
-        stop()
-        panel = nil
+
+    func settingsClosed() {
+        // A visit to the tab alone should not leave an unused listener running.
+        if !live && server?.lastSeen == nil { stop() }
     }
+
     func stop() {
         timer?.invalidate()
         timer = nil
         server?.stop()
         server = nil
+        status = "연결 안 됨"
+        address = nil
+        addresses = []
         clearCopy()
         qr = nil
         link = nil
@@ -158,14 +144,17 @@ extension G2Frame {
     }
 }
 
-struct EvenG2View: View {
-    @ObservedObject var link: EvenG2Panel
+struct EvenG2Settings: View {
+    @ObservedObject var link: EvenG2Connection
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
-                Label("Even G2", systemImage: "eyeglasses").font(.title2.bold())
+                Label("Even G2 연결", systemImage: "eyeglasses").font(.headline)
                 Spacer()
                 Text(link.status).foregroundStyle(.secondary)
+                if link.qr != nil {
+                    Button("연결 해제") { link.stop() }
+                }
             }
             HStack(alignment: .center, spacing: 22) {
                 ZStack {
@@ -194,7 +183,7 @@ struct EvenG2View: View {
                         }
                     }.fixedSize().disabled(link.live)
                 }
-                Button("QR 다시 만들기") { link.connect(link.address) }.disabled(link.live)
+                Button(link.qr == nil ? "QR 만들기" : "QR 다시 만들기") { link.connect(link.address) }.disabled(link.live)
             }
             Divider()
             HStack {
@@ -206,8 +195,8 @@ struct EvenG2View: View {
                 Button(link.live ? "전송 중지" : "실시간 질문 시작") { link.toggle() }
                     .buttonStyle(.borderedProminent).controlSize(.large).disabled(link.qr == nil)
             }
-            Text("신뢰하는 Wi-Fi에서만 사용하세요. QR과 연결 주소는 공유하지 마세요.\n반지를 두 번 탭하면 질문과 근거를 숨기거나 다시 표시합니다. 이 창을 닫으면 연결이 종료됩니다.").font(.caption).foregroundStyle(.secondary)
-        }.padding(24).frame(width: 604)
+            Text("신뢰하는 Wi-Fi에서만 사용하세요. QR과 연결 주소는 공유하지 마세요.\n반지를 두 번 탭하면 질문과 근거를 숨기거나 다시 표시합니다. 전송 중인 기록이 끝나면 연결이 해제됩니다.").font(.caption).foregroundStyle(.secondary)
+        }.padding(.horizontal, 8).padding(.vertical, 12)
     }
     private var summary: String {
         switch link.frame.state {

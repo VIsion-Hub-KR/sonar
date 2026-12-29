@@ -50,7 +50,7 @@ struct HistoryEntry: Identifiable {
 
 @MainActor final class LectureModel: ObservableObject {
     @Published var session = LectureSession()
-    let evenG2 = EvenG2Panel()
+    let evenG2 = EvenG2Connection()
     let partialDisplay = PartialDisplayState()
     var partials: [String: String] {
         get { partialDisplay.values }
@@ -976,8 +976,6 @@ struct HistoryEntry: Identifiable {
                 }
                 ContentSearchCommands(search: model.contentSearch)
                 CommandMenu("기록") {
-                    Button("Even G2 연결…") { model.evenG2.show(model) }
-                    Divider()
                     Button("시작") { Task { await model.startCapture() } }
                         .keyboardShortcut(RecordingShortcut.start.key, modifiers: [.command, .shift]).disabled(!model.canStartCapture)
                     Button("잠시 멈춤") { Task { await model.pauseRecording() } }
