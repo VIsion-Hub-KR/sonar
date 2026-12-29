@@ -461,7 +461,13 @@ struct HistoryEntry: Identifiable {
         let hasText = latest.prepareAutomaticTitle()
         do { try storeTitleState(latest, in: entry.run) }
         catch { captureError = "제목을 저장하지 못했습니다: " + error.localizedDescription; return }
-        guard hasText else { return }
+        if hasText { requestPreparedTitle(for: HistoryEntry(run: entry.run, session: latest)) }
+    }
+    // The caller has already saved the fallback and pending state.
+    func requestPreparedTitle(for entry: HistoryEntry) {
+        let latest = entry.session, path = entry.run.path
+        guard titleTokens[path] == nil, latest.titleGenerationState == "pending",
+              latest.closedAt != nil, latest.hasAutomaticTitle else { return }
         let requestedTitle = latest.title, id = latest.id, token = UUID()
         titleTokens[path] = token
         let prompt = TitleMethod.instruction + "\n입력:" + jsonText(TitleMethod.payload(latest))
